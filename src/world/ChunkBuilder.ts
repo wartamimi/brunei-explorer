@@ -14,6 +14,9 @@ export interface GeoBuffers {
   normal: Float32Array;
   uv?: Float32Array;
   color?: Float32Array;
+  /** Extra per-vertex data (attribute `aux`): terrain splat weights, facade/roof style. */
+  aux?: Float32Array;
+  auxSize?: number;
   index: Uint32Array;
 }
 
@@ -73,11 +76,15 @@ class Geo {
   n: number[] = [];
   u: number[] = [];
   c: number[] = [];
+  a: number[] = [];
   i: number[] = [];
   constructor(
     readonly hasUV: boolean,
     readonly hasColor: boolean,
+    readonly auxSize = 0,
   ) {}
+  /** Current aux value appended for every new vertex. */
+  cur: number[] = [];
   get count(): number {
     return this.p.length / 3;
   }
@@ -86,6 +93,7 @@ class Geo {
     this.n.push(nx, ny, nz);
     if (this.hasUV) this.u.push(u, w);
     if (this.hasColor) this.c.push(r, g, b);
+    for (let k = 0; k < this.auxSize; k++) this.a.push(this.cur[k] ?? 0);
     return this.count - 1;
   }
   tri(a: number, b: number, c: number): void {
@@ -104,6 +112,10 @@ class Geo {
     };
     if (this.hasUV) out.uv = new Float32Array(this.u);
     if (this.hasColor) out.color = new Float32Array(this.c);
+    if (this.auxSize > 0) {
+      out.aux = new Float32Array(this.a);
+      out.auxSize = this.auxSize;
+    }
     return out;
   }
 }
@@ -117,17 +129,56 @@ function hex(h: number): [number, number, number] {
   return [f((h >> 16) & 255), f((h >> 8) & 255), f(h & 255)];
 }
 
-const TERRAIN_COLORS: Record<number, [number, number, number]> = {
-  [LandClass.water]: hex(0x6b6a4f),
-  [LandClass.sand]: hex(0xd8c79c),
-  [LandClass.grass]: hex(0x6e9a44),
-  [LandClass.forest]: hex(0x3d6a2c),
-  [LandClass.urban]: hex(0x8f8c7c),
-  [LandClass.residential]: hex(0x7b9550),
-  [LandClass.wetland]: hex(0x587a3f),
-  [LandClass.farm]: hex(0x8aa055),
+/**
+ * Terrain splat weights per land class: grass, forest floor, sand, urban ground (rock is
+ * added by slope in the shader). The tint (linear) varies the textures per class.
+ */
+const TERRAIN_SPLAT: Record<number, number[]> = {
+  [LandClass.water]: [0, 0, 0.3, 0.7],
+  [LandClass.sand]: [0, 0, 1, 0],
+  [LandClass.grass]: [1, 0, 0, 0],
+  [LandClass.forest]: [0.15, 0.85, 0, 0],
+  [LandClass.urban]: [0.45, 0, 0, 0.55],
+  [LandClass.residential]: [0.8, 0, 0, 0.2],
+  [LandClass.wetland]: [0.6, 0.4, 0, 0],
+  [LandClass.farm]: [0.85, 0, 0, 0.15],
 };
-const ROCK = hex(0x7a6f5c);
+const TERRAIN_TINT: Record<number, [number, number, number]> = {
+  [LandClass.water]: [0.55, 0.5, 0.42],
+  [LandClass.sand]: [1, 1, 1],
+  [LandClass.grass]: [1, 1, 1],
+  [LandClass.forest]: [0.95, 1, 0.95],
+  [LandClass.urban]: [1, 1, 1],
+  [LandClass.residential]: [1.03, 1.02, 0.95],
+  [LandClass.wetland]: [0.8, 0.92, 0.82],
+  [LandClass.farm]: [1.15, 1.06, 0.8],
+};
+
+/** Facade layer indices (TextureSynth.FACADE_STYLES; duplicated to keep this file DOM-free and import-light). */
+const FACADE = { plaster: 0, shophouse: 1, glass: 2, apartment: 3, timber: 4, metal: 5, civic: 6 } as const;
+const ROOF_STYLE = { metal: 0, tile: 1, concrete: 2, rusty: 3 } as const;
+
+export function facadeStyle(kind: number, height: number, h: number): number {
+  switch (kind) {
+    case BuildingKind.stilt:
+      return FACADE.timber;
+    case BuildingKind.industrial:
+      return FACADE.metal;
+    case BuildingKind.religious:
+    case BuildingKind.civic:
+      return FACADE.civic;
+    case BuildingKind.school:
+      return h < 0.6 ? FACADE.civic : FACADE.apartment;
+    case BuildingKind.commercial:
+      if (height > 16) return h < 0.3 ? FACADE.glass : FACADE.apartment;
+      return h < 0.75 ? FACADE.shophouse : FACADE.plaster;
+    case BuildingKind.residential:
+      return height > 11 ? FACADE.apartment : FACADE.plaster;
+    default:
+      if (height > 18) return h < 0.4 ? FACADE.glass : FACADE.apartment;
+      return h < 0.2 ? FACADE.shophouse : FACADE.plaster;
+  }
+}
 
 const WALLS: Record<number, number[]> = {
   [BuildingKind.generic]: [0xe8e2d4, 0xd9d4c6, 0xe4d7c0],
@@ -186,7 +237,7 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
     const stride = lod === 2 ? 2 : 1;
     const tn = (n - 1) / stride + 1;
     const tstep = step * stride;
-    const g = new Geo(true, true);
+    const g = new Geo(true, true, 4);
     const ln = raw.ln;
     const lstep = size / (ln - 1);
     for (let j = 0; j < tn; j++) {
@@ -209,14 +260,11 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
         const lz = j * tstep;
         const li = Math.min(ln - 1, Math.round(lx / lstep));
         const lj = Math.min(ln - 1, Math.round(lz / lstep));
-        const cls = raw.lc[lj * ln + li] ?? LandClass.grass;
-        const base = TERRAIN_COLORS[y < -0.3 ? LandClass.water : cls] ?? TERRAIN_COLORS[LandClass.grass]!;
-        const v = 0.88 + hash2(raw.cx * 64 + i, raw.cz * 64 + j) * 0.22;
-        const rock = Math.max(0, Math.min(1, (0.82 - ny) * 4));
-        const r = (base[0] * (1 - rock) + ROCK[0] * rock) * v;
-        const gg = (base[1] * (1 - rock) + ROCK[1] * rock) * v;
-        const b = (base[2] * (1 - rock) + ROCK[2] * rock) * v;
-        g.v(lx, y, lz, nx, ny, nz, (ox + lx) / 8, (oz + lz) / 8, r, gg, b);
+        const cls = y < -0.3 ? LandClass.water : (raw.lc[lj * ln + li] ?? LandClass.grass);
+        const tint = TERRAIN_TINT[cls] ?? TERRAIN_TINT[LandClass.grass]!;
+        const v = 0.9 + hash2(raw.cx * 64 + i, raw.cz * 64 + j) * 0.18;
+        g.cur = TERRAIN_SPLAT[cls] ?? TERRAIN_SPLAT[LandClass.grass]!;
+        g.v(lx, y, lz, nx, ny, nz, (ox + lx) / 8, (oz + lz) / 8, tint[0] * v, tint[1] * v, tint[2] * v);
       }
     }
     for (let j = 0; j < tn - 1; j++) {
@@ -238,6 +286,7 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
         const pa = [g.p[a * 3]!, g.p[a * 3 + 1]!, g.p[a * 3 + 2]!];
         const pb = [g.p[b * 3]!, g.p[b * 3 + 1]!, g.p[b * 3 + 2]!];
         const ca = [g.c[a * 3]!, g.c[a * 3 + 1]!, g.c[a * 3 + 2]!];
+        g.cur = [g.a[a * 4]!, g.a[a * 4 + 1]!, g.a[a * 4 + 2]!, g.a[a * 4 + 3]!];
         const a2 = g.v(pa[0]!, pa[1]! - 4, pa[2]!, 0, 1, 0, 0, 0, ca[0], ca[1], ca[2]);
         const b2 = g.v(pb[0]!, pb[1]! - 4, pb[2]!, 0, 1, 0, 0, 0, ca[0], ca[1], ca[2]);
         g.tri(a, b, b2);
@@ -281,9 +330,9 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
   const prismOffsets: number[] = [];
   const prismMinY: number[] = [];
   const prismMaxY: number[] = [];
-  const walls = new Geo(true, true);
-  const wallsPlain = new Geo(true, true);
-  const roofs = new Geo(false, true);
+  const walls = new Geo(true, true, 1);
+  const wallsPlain = new Geo(true, true, 1);
+  const roofs = new Geo(true, true, 1);
   const wood = new Geo(true, false);
   let nb = 0;
   for (const b of raw.b) {
@@ -336,6 +385,9 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
     const pal = WALLS[kind] ?? WALLS[0]!;
     const col = hex(pal[Math.floor(hash2(ring[0]!, ring[1]!) * pal.length)]!);
     const target = kind === BuildingKind.industrial ? wallsPlain : walls;
+    const bh = hash2(ring[0]! + 7, ring[1]! - 3);
+    // style index + per-building seed (fractional part) for lit-window patterns
+    target.cur = [facadeStyle(kind, height, bh) + bh * 0.98];
     // walls
     let along = 0;
     for (let k = 0; k < m; k++) {
@@ -365,14 +417,16 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
     const small = Math.abs(area) < 450;
     const pitched = m === 4 && small && (kind === BuildingKind.residential || kind === BuildingKind.stilt || kind === BuildingKind.generic);
     const rpal = stilt ? ROOFS_STILT : pitched ? ROOFS_PITCHED : ROOFS_FLAT;
-    const rc = hex(rpal[Math.floor(hash2(ring[2]!, ring[3]!) * rpal.length)]!);
+    const rh = hash2(ring[2]!, ring[3]!);
+    const rc = hex(rpal[Math.floor(rh * rpal.length)]!);
+    roofs.cur = [stilt ? ROOF_STYLE.rusty : pitched ? (rh > 0.45 ? ROOF_STYLE.metal : ROOF_STYLE.tile) : ROOF_STYLE.concrete];
     if (pitched && lod < 2) {
       triangles += hipRoof(roofs, xs, zs, top, rc);
     } else {
       const contour = xs.map((x, k) => new Vector2(x, zs[k]!));
       const tris = ShapeUtils.triangulateShape(contour, []);
       const startIdx = roofs.count;
-      for (let k = 0; k < m; k++) roofs.v(xs[k]!, top, zs[k]!, 0, 1, 0, 0, 0, rc[0], rc[1], rc[2]);
+      for (let k = 0; k < m; k++) roofs.v(xs[k]!, top, zs[k]!, 0, 1, 0, (ox + xs[k]!) / 4, (oz + zs[k]!) / 4, rc[0], rc[1], rc[2]);
       for (const t of tris) {
         // Make every roof triangle face up regardless of the triangulator's winding.
         const a = t[0]!;
@@ -787,9 +841,18 @@ function hipRoof(g: Geo, xs: number[], zs: number[], top: number, c: [number, nu
     nx /= l;
     ny /= l;
     nz /= l;
-    const i0 = g.v(x0, y0, z0, nx, ny, nz, 0, 0, c[0], c[1], c[2]);
-    const i1 = g.v(x1, y1, z1, nx, ny, nz, 0, 0, c[0], c[1], c[2]);
-    const i2 = g.v(x2, y2, z2, nx, ny, nz, 0, 0, c[0], c[1], c[2]);
+    // u along the eaves, v down the slope (corrugations and tile courses follow the fall line)
+    const hl = Math.hypot(nx, nz) || 1;
+    const dx = nx / hl;
+    const dz = nz / hl;
+    const slope = 1 / Math.max(0.3, ny);
+    const uvOf = (x: number, z: number): [number, number] => [(-dz * x + dx * z) / 4, ((dx * x + dz * z) * slope) / 4];
+    const [u0, v0] = uvOf(x0, z0);
+    const [u1, v1] = uvOf(x1, z1);
+    const [u2, v2] = uvOf(x2, z2);
+    const i0 = g.v(x0, y0, z0, nx, ny, nz, u0, v0, c[0], c[1], c[2]);
+    const i1 = g.v(x1, y1, z1, nx, ny, nz, u1, v1, c[0], c[1], c[2]);
+    const i2 = g.v(x2, y2, z2, nx, ny, nz, u2, v2, c[0], c[1], c[2]);
     if (flip) g.tri(i0, i2, i1);
     else g.tri(i0, i1, i2);
   };

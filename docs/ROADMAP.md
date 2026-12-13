@@ -50,6 +50,14 @@ Status legend: [x] done and tested, [~] partially, [ ] not started.
 - [x] Save schema v2 with migration from v1 (progress, time, weather, destination)
 - [ ] Real-device FPS measurement on low-end and mid-range Android
 
+## Visual upgrade (v0.6.1)
+- [x] Synthesised texture sets: terrain splatting by land cover + slope rock, 7 facade styles with ground-floor shopfronts, 4 roof types, worn asphalt, pavers, boardwalk planks
+- [x] Sky dome with procedural clouds; sky re-rendered into an environment map (Medium/High) so water, glass and metal reflect it; analytic sky reflections on Low
+- [x] Water ripples in world space (two scales, distance fade), rain ripples, wet darker/glossier surfaces in the rain
+- [x] Randomly lit windows at night, base ambient occlusion on walls, fuller swaying tree crowns
+- [x] Lighter shader path for Low (explicit-LOD sampling, 2-layer terrain blend, no env map)
+- [ ] Real-device check of the new shaders (emulation only: Low dropped from ~27 to ~19 FPS in SwiftShader, Medium/High unchanged)
+
 ## Phase 7: Vehicles
 - [ ] One drivable vehicle, enter/exit, vehicle camera; then more types
 
