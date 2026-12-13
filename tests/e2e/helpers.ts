@@ -1,13 +1,9 @@
 import { expect, type CDPSession, type Page } from '@playwright/test';
-import type { DebugState } from '../../src/core/Game';
+import type { BruneiDebugApi, DebugState } from '../../src/core/Game';
 
 declare global {
   interface Window {
-    __BRUNEI__?: {
-      debug(): DebugState;
-      advance(s: number): void;
-      teleport(x: number, y: number, z: number, facing?: number): void;
-    };
+    __BRUNEI__?: BruneiDebugApi;
   }
 }
 

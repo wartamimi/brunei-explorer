@@ -63,7 +63,7 @@ export class Renderer {
     this.quality = q;
     const r = this.renderer;
     r.shadowMap.enabled = q.shadows;
-    r.shadowMap.type = q.softShadows ? THREE.PCFSoftShadowMap : THREE.BasicShadowMap;
+    r.shadowMap.type = q.softShadows ? THREE.PCFShadowMap : THREE.BasicShadowMap;
     r.shadowMap.needsUpdate = true;
     this.updateSize();
   }

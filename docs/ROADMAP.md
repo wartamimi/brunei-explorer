@@ -21,19 +21,34 @@ Status legend: [x] done and tested, [~] partially, [ ] not started.
 - [x] Interaction prompt + info panel (test kiosk)
 - [ ] Real-device FPS measurement on low-end + mid-range Android
 
-## Phase 3: Bandar Seri Begawan
-- [ ] OSM import script (ODbL attribution), verified landmark coordinates
-- [ ] Terrain from licensed DEM (e.g. Copernicus GLO-30), roads, building footprints
-- [ ] Sultan Omar Ali Saifuddien Mosque landmark model (original), Kampong Ayer, waterfront
+## Phase 3: Bandar Seri Begawan (v0.6.0)
+- [x] Data pipeline (Overture Maps OSM-derived layers + Copernicus GLO-30), see docs/WORLD_DATA.md
+- [x] Verified landmark coordinates with OSM element ids; 3 unverified landmarks left out
+- [x] Terrain, roads with markings, bridges with deck heights, building footprints, rivers/sea, land cover, palms/trees, street lamps
+- [x] Procedural approximations of Masjid Omar Ali Saifuddien, Masjid Jame' Asr, Istana Nurul Iman (exterior), Royal Regalia Museum
+- [x] Kampong Ayer stilt houses and walkable boardwalks; deep water blocks walking
+- [~] Building heights are heuristic where OSM has no height; landmark models are approximations, not authored assets
 
-## Phase 4: World streaming
-- [~] Chunk addressing math (tested); [ ] loading/unloading, LOD, caching, background workers
+## Phase 4: World streaming (v0.6.0)
+- [x] 1 km chunks, Web Worker fetch + build, 3 LOD rings per quality preset, hysteresis
+- [x] Unload + GPU dispose out of range, LRU raw-chunk cache in worker, one upload per frame
+- [x] Retry with exponential backoff; game keeps running when a chunk fails (tested with HTTP 500)
+- [~] No KTX2/compressed geometry yet; total data 41.6 MB raw (14.6 MB gzip), downloaded per area
 
-## Phase 5: Other districts
-- [ ] Tutong, Belait, Temburong; district transitions; geographic navigation
+## Phase 5: Other districts (v0.6.0)
+- [x] Whole country: Brunei-Muara, Tutong, Belait, Temburong from the same pipeline
+- [x] District detection from OSM boundaries with dwell time + "Memasuki daerah" banner
+- [x] Fast travel to discovered landmarks (safe arrival point search: not in water, not inside buildings)
 
-## Phase 6: Gameplay
-- [ ] NPCs, landmark discovery log, map + minimap, navigation, photo mode, weather, day/night, audio
+## Phase 6: Gameplay (v0.6.0)
+- [x] Landmark discovery, collection % and exploration % (1 km land chunks visited), discovery log
+- [x] Interactive map (pan, pinch/wheel zoom, markers, selection, distance, destination, fast travel, attribution) + minimap
+- [~] Navigation: straight-line bearing + distance arrow; no road routing yet
+- [~] NPCs: instanced placeholder pedestrians walking footways/boardwalks, greet on INTERACT; no rigged models or crowd AI
+- [x] Day/night cycle (stars, lit windows, street lamps), weather (clear/cloudy/rain with GPU rain), procedural ambient audio (rain, wind, insects)
+- [x] Photo mode (orbit, time, weather, FOV, exposure, PNG capture)
+- [x] Save schema v2 with migration from v1 (progress, time, weather, destination)
+- [ ] Real-device FPS measurement on low-end and mid-range Android
 
 ## Phase 7: Vehicles
 - [ ] One drivable vehicle, enter/exit, vehicle camera; then more types

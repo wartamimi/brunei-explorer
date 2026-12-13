@@ -18,17 +18,8 @@ function canvasTexture(size: number, draw: (ctx: CanvasRenderingContext2D, s: nu
   return t;
 }
 
-/** Deterministic PRNG so textures/scene layout are identical every load (and in tests). */
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { mulberry32 } from './Random';
+import { mulberry32 } from './Random';
 
 export function grassTexture(size: number, anisotropy: number): THREE.CanvasTexture {
   const rnd = mulberry32(7);
@@ -134,4 +125,137 @@ export function woodTexture(size: number, anisotropy: number): THREE.CanvasTextu
       }
     }
   }, anisotropy);
+}
+
+/**
+ * Neutral facade tile (one bay x one floor) for vertex-coloured walls: light wall with a
+ * glazed window. Vertex colours tint the wall per building.
+ */
+export function neutralFacadeTexture(size: number, anisotropy: number): THREE.CanvasTexture {
+  return canvasTexture(size, (ctx, s) => {
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = 'rgba(0,0,0,0.10)';
+    ctx.fillRect(0, s * 0.9, s, s * 0.1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(s * 0.17, s * 0.17, s * 0.66, s * 0.6);
+    const g = ctx.createLinearGradient(0, s * 0.2, 0, s * 0.75);
+    g.addColorStop(0, '#6f8ea6');
+    g.addColorStop(1, '#3c5266');
+    ctx.fillStyle = g;
+    ctx.fillRect(s * 0.2, s * 0.2, s * 0.6, s * 0.54);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.fillRect(s * 0.2, s * 0.2, s * 0.6, s * 0.07);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(s * 0.49, s * 0.2, s * 0.02, s * 0.54);
+  }, anisotropy);
+}
+
+/**
+ * Night window mask: 8 x 8 bays, a random subset lit. Used as emissiveMap with a repeat of
+ * 1/8 so lit windows vary along a facade.
+ */
+export function windowGlowTexture(size: number): THREE.CanvasTexture {
+  const rnd = mulberry32(57);
+  const t = canvasTexture(size, (ctx, s) => {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, s, s);
+    const n = 8;
+    const c = s / n;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        if (rnd() > 0.42) continue;
+        const warm = rnd() < 0.75;
+        ctx.fillStyle = warm ? '#ffd9a0' : '#cfe4ff';
+        ctx.fillRect(x * c + c * 0.2, y * c + c * 0.2, c * 0.6, c * 0.54);
+      }
+    }
+  }, 1);
+  return t;
+}
+
+/** Plain concrete / render noise. */
+export function concreteTexture(size: number, anisotropy: number, base = '#c9c6bf', seed = 61): THREE.CanvasTexture {
+  const rnd = mulberry32(seed);
+  return canvasTexture(size, (ctx, s) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < s * 5; i++) {
+      const v = rnd() < 0.5 ? 0 : 255;
+      ctx.fillStyle = `rgba(${v},${v},${v},${0.03 + rnd() * 0.05})`;
+      ctx.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 3, 1 + rnd() * 3);
+    }
+  }, anisotropy);
+}
+
+/** Asphalt without markings (minor roads, lanes). */
+export function plainAsphaltTexture(size: number, anisotropy: number): THREE.CanvasTexture {
+  const rnd = mulberry32(13);
+  return canvasTexture(size, (ctx, s) => {
+    ctx.fillStyle = '#45474a';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < s * 8; i++) {
+      const v = 50 + rnd() * 45;
+      ctx.fillStyle = `rgba(${v},${v},${v + 3},0.5)`;
+      ctx.fillRect(rnd() * s, rnd() * s, 1.5, 1.5);
+    }
+    ctx.fillStyle = 'rgba(120,110,90,0.35)';
+    ctx.fillRect(0, 0, s * 0.03, s);
+    ctx.fillRect(s * 0.97, 0, s * 0.03, s);
+  }, anisotropy);
+}
+
+/** Greyscale ground detail multiplied with terrain vertex colours. */
+export function groundDetailTexture(size: number, anisotropy: number): THREE.CanvasTexture {
+  const rnd = mulberry32(71);
+  const t = canvasTexture(size, (ctx, s) => {
+    ctx.fillStyle = '#e0e0e0';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < s * 10; i++) {
+      const v = 150 + rnd() * 105;
+      ctx.fillStyle = `rgba(${v},${v},${v},${0.25 + rnd() * 0.35})`;
+      ctx.fillRect(rnd() * s, rnd() * s, 1 + rnd() * 2, 2 + rnd() * 4);
+    }
+  }, anisotropy);
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
+}
+
+/** Tileable water normal map from summed sine waves. */
+export function waterNormalTexture(size: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable');
+  const img = ctx.createImageData(size, size);
+  const waves: [number, number, number, number][] = [
+    [1, 2, 0.9, 0],
+    [3, -1, 0.5, 1.3],
+    [-2, 3, 0.4, 2.1],
+    [5, 4, 0.2, 0.7],
+    [-6, 1, 0.15, 3.3],
+  ];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let dx = 0;
+      let dy = 0;
+      for (const [kx, ky, a, ph] of waves) {
+        const p = ((kx * x + ky * y) / size) * Math.PI * 2 + ph;
+        const d = Math.cos(p) * a;
+        dx += d * kx * 0.12;
+        dy += d * ky * 0.12;
+      }
+      const l = Math.hypot(dx, dy, 1);
+      const i = (y * size + x) * 4;
+      img.data[i] = ((-dx / l) * 0.5 + 0.5) * 255;
+      img.data[i + 1] = ((-dy / l) * 0.5 + 0.5) * 255;
+      img.data[i + 2] = ((1 / l) * 0.5 + 0.5) * 255;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  return t;
 }

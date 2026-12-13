@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { Touch, collectErrors, debug, startGame } from './helpers';
 
+/** Milestone 1 tests run in the sandbox test area, not the streamed Brunei world. */
+const TEST_WORLD = '?world=test';
+
 /**
  * Milestone 1 acceptance tests (spec section 20), run in Chrome with Android (Pixel 7)
  * device emulation and real CDP touch events. This is emulation, not a physical device.
@@ -9,7 +12,7 @@ import { Touch, collectErrors, debug, startGame } from './helpers';
 test.describe('Milestone 1: playable prototype', () => {
   test('main menu -> loading -> 3D world with visible player, no console errors', async ({ page }) => {
     const errors = collectErrors(page);
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     const d = await debug(page);
     expect(d.phase).toBe('playing');
     expect(d.player).not.toBeNull();
@@ -27,7 +30,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('joystick walks the player forward relative to the camera; RUN makes it faster', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     const touch = await Touch.create(page);
     const vp = page.viewportSize()!;
     const jx = vp.width * 0.15;
@@ -60,14 +63,14 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('JUMP lifts the player off the ground and lands again', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     await page.getByTestId('btn-jump').tap();
     await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.y > 0.5, null, { timeout: 5000 });
     await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.grounded, null, { timeout: 5000 });
   });
 
   test('dragging on the right side rotates the camera, and it keeps following the player', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     const touch = await Touch.create(page);
     const vp = page.viewportSize()!;
     const yaw0 = (await debug(page)).camera!.yaw;
@@ -97,7 +100,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('simultaneous joystick + camera drag (multi-touch)', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     const touch = await Touch.create(page);
     const vp = page.viewportSize()!;
     const yaw0 = (await debug(page)).camera!.yaw;
@@ -118,7 +121,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('camera does not clip through walls in a narrow corridor', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     // Corridor between walls at x 27.75..28.25 and 31.25..31.75 (inner gap 28.25..31.25)
     await page.evaluate(() => window.__BRUNEI__!.teleport(29.75, 0, 22, Math.PI));
     await page.waitForTimeout(400);
@@ -135,7 +138,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('CAM button cycles zoom; INTERACT opens the info panel near the kiosk', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     const d0 = (await debug(page)).camera!.distance;
     await page.getByTestId('btn-camera').tap();
     await page.waitForTimeout(1500);
@@ -151,7 +154,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('graphics quality presets apply at runtime', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     await page.getByTestId('btn-pause').tap();
     await expect(page.getByTestId('pause-menu')).toBeVisible();
     await page.getByTestId('btn-pause-settings').tap();
@@ -187,7 +190,7 @@ test.describe('Milestone 1: playable prototype', () => {
 
   test('recovers from a missing character model (asset error recovery)', async ({ page }) => {
     const errors = collectErrors(page);
-    await startGame(page, '?assetTest=missing');
+    await startGame(page, `${TEST_WORLD}&assetTest=missing`);
     const d = await debug(page);
     expect(d.assetErrors).toBeGreaterThanOrEqual(1);
     expect(d.usingFallbackCharacter).toBe(true);
@@ -197,7 +200,7 @@ test.describe('Milestone 1: playable prototype', () => {
   });
 
   test('save, quit to menu and resume restores position (IndexedDB)', async ({ page }) => {
-    await startGame(page);
+    await startGame(page, TEST_WORLD);
     await page.evaluate(() => window.__BRUNEI__!.teleport(-3, 0, 5, 0));
     await page.waitForTimeout(300);
     await page.getByTestId('btn-pause').tap();
@@ -218,7 +221,7 @@ test.describe('Milestone 1: playable prototype', () => {
 
 test('portrait orientation still loads and shows controls @portrait', async ({ page }) => {
   const errors = collectErrors(page);
-  await page.goto('/');
+  await page.goto(`/${TEST_WORLD}`);
   await expect(page.getByText('Pusingkan telefon')).toBeVisible();
   await page.getByTestId('btn-play').tap();
   await page.waitForFunction(() => window.__BRUNEI__?.debug().ready === true, null, { timeout: 60_000 });

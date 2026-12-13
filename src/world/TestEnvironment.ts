@@ -398,7 +398,7 @@ function scaleBoxUVs(g: THREE.BoxGeometry, w: number, h: number, d: number, tile
   }
 }
 
-function createFrondGeometry(): THREE.BufferGeometry {
+export function createFrondGeometry(): THREE.BufferGeometry {
   const segs = 6;
   const len = 3.4;
   const positions: number[] = [];
