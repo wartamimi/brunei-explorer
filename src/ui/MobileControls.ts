@@ -92,10 +92,14 @@ export class MobileControls implements InputSource {
     leftZone.addEventListener('pointermove', this.onJoyMove);
     leftZone.addEventListener('pointerup', this.onJoyUp);
     leftZone.addEventListener('pointercancel', this.onJoyUp);
+    leftZone.addEventListener('lostpointercapture', this.onJoyUp);
     rightZone.addEventListener('pointerdown', this.onLookDown);
     rightZone.addEventListener('pointermove', this.onLookMove);
     rightZone.addEventListener('pointerup', this.onLookUp);
     rightZone.addEventListener('pointercancel', this.onLookUp);
+    rightZone.addEventListener('lostpointercapture', this.onLookUp);
+    // If the page loses focus mid-touch (notification shade, app switch), release everything.
+    window.addEventListener('blur', this.releaseAll);
     // Block browser gestures (scroll, double-tap zoom, context menu) on the game surface.
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -195,6 +199,14 @@ export class MobileControls implements InputSource {
     return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
   }
 
+  private releaseAll = (): void => {
+    this.joyPointer = null;
+    this.joyX = 0;
+    this.joyY = 0;
+    this.lookPointers.clear();
+    this.resetJoystickVisual();
+  };
+
   // ---- InputSource --------------------------------------------------------
   contribute(s: InputState): void {
     s.moveX += this.joyX;
@@ -218,6 +230,7 @@ export class MobileControls implements InputSource {
   }
 
   dispose(): void {
+    window.removeEventListener('blur', this.releaseAll);
     this.root.remove();
   }
 }

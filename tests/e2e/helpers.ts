@@ -46,7 +46,7 @@ export class Touch {
 
   private active = new Map<number, { x: number; y: number }>();
 
-  private async send(type: 'touchStart' | 'touchMove' | 'touchEnd'): Promise<void> {
+  private async send(type: 'touchStart' | 'touchMove'): Promise<void> {
     const touchPoints = [...this.active.entries()].map(([id, p]) => ({ id, x: p.x, y: p.y, radiusX: 4, radiusY: 4, force: 1 }));
     await this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   }
@@ -61,9 +61,12 @@ export class Touch {
     await this.send('touchMove');
   }
 
+  /** Lift one finger; the others stay down. CDP's touchEnd ends exactly the points listed. */
   async up(id: number): Promise<void> {
+    const p = this.active.get(id);
+    if (!p) return;
     this.active.delete(id);
-    await this.send('touchEnd');
+    await this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [{ id, x: p.x, y: p.y }] });
   }
 
   /** Drag a finger in `steps` moves. */

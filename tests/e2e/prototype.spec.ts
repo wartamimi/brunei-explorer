@@ -45,14 +45,18 @@ test.describe('Milestone 1: playable prototype', () => {
     expect(walking.speed).toBeLessThan(3);
 
     // Toggle RUN with a second finger while still holding the joystick.
-    await page.getByTestId('btn-run').tap();
-    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.motion === 'run');
-    const running = (await debug(page)).player!;
-    expect(running.speed).toBeGreaterThan(4.5);
+    const run = (await page.getByTestId('btn-run').boundingBox())!;
+    await touch.down(3, run.x + run.width / 2, run.y + run.height / 2);
+    await touch.up(3);
+    // Speed ramps up with acceleration; wait until it is clearly above walking speed.
+    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.speed > 5.5);
+    expect((await debug(page)).player!.motion).toBe('run');
     await expect(page.getByTestId('btn-run')).toHaveClass(/active/);
 
+    // Releasing the joystick stops the player promptly (not by running into the world edge).
     await touch.up(1);
-    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.motion === 'idle');
+    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.motion === 'idle', null, { timeout: 3000 });
+    expect((await debug(page)).player!.z).toBeGreaterThan(-60);
   });
 
   test('JUMP lifts the player off the ground and lands again', async ({ page }) => {
@@ -105,8 +109,12 @@ test.describe('Milestone 1: playable prototype', () => {
     const d = await debug(page);
     expect(d.player!.motion).toMatch(/walk|run/);
     expect(Math.abs(d.camera!.yaw - yaw0)).toBeGreaterThan(0.3);
+    // Lifting the camera finger must not release the joystick finger.
     await touch.up(2);
+    await page.waitForTimeout(300);
+    expect((await debug(page)).player!.motion).toMatch(/walk|run/);
     await touch.up(1);
+    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.motion === 'idle', null, { timeout: 3000 });
   });
 
   test('camera does not clip through walls in a narrow corridor', async ({ page }) => {
