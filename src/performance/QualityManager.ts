@@ -20,6 +20,16 @@ export interface QualitySettings {
   anisotropy: number;
   /** Sky uses the physical scattering shader (more expensive) instead of a gradient. */
   physicalSky: boolean;
+  /** Real-world streaming rings (m): full detail, reduced detail, far silhouettes. */
+  lod0Radius: number;
+  lod1Radius: number;
+  lod2Radius: number;
+  /** Fog density used in the real Brunei world (large view distances). */
+  worldFogDensity: number;
+  /** Max simultaneous pedestrians around the player. */
+  npcCount: number;
+  /** Rain particle count when raining. */
+  rainParticles: number;
 }
 
 export const QualityPresets: Record<QualityLevel, QualitySettings> = {
@@ -36,6 +46,12 @@ export const QualityPresets: Record<QualityLevel, QualitySettings> = {
     vegetationDensity: 0.35,
     anisotropy: 1,
     physicalSky: false,
+    lod0Radius: 300,
+    lod1Radius: 650,
+    lod2Radius: 1000,
+    worldFogDensity: 0.0036,
+    npcCount: 6,
+    rainParticles: 1200,
   },
   medium: {
     level: 'medium',
@@ -50,6 +66,12 @@ export const QualityPresets: Record<QualityLevel, QualitySettings> = {
     vegetationDensity: 0.7,
     anisotropy: 4,
     physicalSky: true,
+    lod0Radius: 450,
+    lod1Radius: 1000,
+    lod2Radius: 1600,
+    worldFogDensity: 0.0024,
+    npcCount: 12,
+    rainParticles: 2500,
   },
   high: {
     level: 'high',
@@ -64,6 +86,12 @@ export const QualityPresets: Record<QualityLevel, QualitySettings> = {
     vegetationDensity: 1,
     anisotropy: 8,
     physicalSky: true,
+    lod0Radius: 650,
+    lod1Radius: 1400,
+    lod2Radius: 2400,
+    worldFogDensity: 0.0016,
+    npcCount: 20,
+    rainParticles: 4500,
   },
 };
 

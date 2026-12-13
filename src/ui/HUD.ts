@@ -20,6 +20,17 @@ export class HUD {
   private readonly infoTitle: HTMLHeadingElement;
   private readonly infoBody: HTMLParagraphElement;
   private readonly pauseMenu: HTMLDivElement;
+  private readonly banner: HTMLDivElement;
+  private readonly bannerTitle: HTMLDivElement;
+  private readonly bannerSub: HTMLDivElement;
+  private readonly nav: HTMLDivElement;
+  private readonly navArrow: HTMLDivElement;
+  private readonly navText: HTMLDivElement;
+  private readonly clock: HTMLDivElement;
+  readonly corner: HTMLDivElement;
+  private bannerTimer = 0;
+  onPhoto?: () => void;
+  onMap?: () => void;
   onPause?: () => void;
   onResume?: () => void;
   onSettings?: () => void;
@@ -55,7 +66,33 @@ export class HUD {
       el('div', { className: 'panel' }, [el('h2', { text: 'Dijeda' }), resume, save, settings, quit]),
     ]);
 
-    this.root = el('div', { className: 'hud', testid: 'hud' }, [pauseBtn, this.stats, this.coords, this.prompt, this.toastBox, this.info]);
+    this.bannerTitle = el('div', { className: 'banner-title' });
+    this.bannerSub = el('div', { className: 'banner-sub' });
+    this.banner = el('div', { className: 'hud-banner', testid: 'hud-banner' }, [this.bannerSub, this.bannerTitle]);
+    this.navArrow = el('div', { className: 'nav-arrow', text: '▲' });
+    this.navText = el('div', { className: 'nav-text' });
+    this.nav = el('div', { className: 'hud-nav', testid: 'hud-nav' }, [this.navArrow, this.navText]);
+    this.nav.hidden = true;
+    this.clock = el('div', { className: 'hud-clock', testid: 'hud-clock' });
+    const photoBtn = el('button', { className: 'hud-btn photo-btn', text: 'FOTO', testid: 'btn-photo', attrs: { 'aria-label': 'Mod foto' } });
+    photoBtn.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      this.onPhoto?.();
+    });
+    this.corner = el('div', { className: 'hud-corner' }, [this.clock]);
+
+    this.root = el('div', { className: 'hud', testid: 'hud' }, [
+      pauseBtn,
+      photoBtn,
+      this.stats,
+      this.coords,
+      this.corner,
+      this.nav,
+      this.banner,
+      this.prompt,
+      this.toastBox,
+      this.info,
+    ]);
     this.root.hidden = true;
     this.pauseMenu.hidden = true;
     this.prompt.hidden = true;
@@ -97,6 +134,27 @@ export class HUD {
     this.toastBox.classList.add('visible');
     window.clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.toastBox.classList.remove('visible'), ms);
+  }
+
+  /** Large transient banner (district entered, landmark discovered). */
+  showBanner(title: string, sub: string, ms = 3500): void {
+    this.bannerTitle.textContent = title;
+    this.bannerSub.textContent = sub;
+    this.banner.classList.add('visible');
+    window.clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => this.banner.classList.remove('visible'), ms);
+  }
+
+  /** Destination guidance: arrow rotated relative to the camera view, plus text. */
+  setNavigation(g: { relative: number; text: string } | null): void {
+    this.nav.hidden = g === null;
+    if (!g) return;
+    this.navArrow.style.transform = `rotate(${g.relative}rad)`;
+    this.navText.textContent = g.text;
+  }
+
+  setClock(text: string): void {
+    this.clock.textContent = text;
   }
 
   showInfo(title: string, body: string): void {

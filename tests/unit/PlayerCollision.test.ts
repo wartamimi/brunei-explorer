@@ -64,3 +64,66 @@ describe('CollisionWorld', () => {
     expect(out.z).toBeCloseTo(-49.65);
   });
 });
+
+import { makeDeck, makePrism, pointInPoly } from '../../src/player/PlayerCollision';
+import { PlayerController } from '../../src/player/PlayerController';
+import { createInputState } from '../../src/input/InputState';
+
+describe('prisms, decks and water', () => {
+  // A rotated square building (diamond) centred at (10, 0) with half-diagonal 4.
+  const diamond = [10, -4, 14, 0, 10, 4, 6, 0];
+
+  it('point in polygon', () => {
+    expect(pointInPoly(diamond, 10, 0)).toBe(true);
+    expect(pointInPoly(diamond, 13.5, 3.5)).toBe(false);
+  });
+
+  it('pushes the player out of a rotated building footprint', () => {
+    const w = new CollisionWorld();
+    w.prisms.add(makePrism(diamond, 0, 8, 'c'));
+    const out = { x: 0, z: 0, hit: false };
+    w.resolveHorizontal(6.2, 0, 0, 0.35, 1.75, 0.45, out);
+    expect(out.hit).toBe(true);
+    expect(out.x).toBeLessThan(6.0);
+    // stilt building raised above the player's head does not block
+    const w2 = new CollisionWorld();
+    w2.prisms.add(makePrism(diamond, 3, 8, 'c'));
+    w2.resolveHorizontal(10, 0, 0, 0.35, 1.75, 0.45, out);
+    expect(out.hit).toBe(false);
+  });
+
+  it('camera ray stops at a building wall and removal by owner works', () => {
+    const w = new CollisionWorld();
+    w.prisms.add(makePrism(diamond, 0, 8, 'chunk-a'));
+    expect(w.raycast(0, 1, 0, 1, 0, 0, 20)).toBeCloseTo(6);
+    w.prisms.removeOwner('chunk-a');
+    expect(w.raycast(0, 1, 0, 1, 0, 0, 20)).toBe(20);
+  });
+
+  it('decks are walkable and interpolate height', () => {
+    const w = new CollisionWorld();
+    w.decks.add(makeDeck(0, 2, 0, 100, 4, 0, 1.5, 'c'));
+    expect(w.groundHeight(50, 0.5, 10)).toBeCloseTo(3);
+    expect(w.groundHeight(50, 3, 10)).toBe(0);
+  });
+
+  it('deep water blocks the player but a boardwalk lets them cross', () => {
+    const w = new CollisionWorld();
+    w.terrain = (x) => (x > 5 ? -3 : 0.5);
+    w.waterLevel = (x) => (x > 5 ? 0 : -Infinity);
+    const c = new PlayerController(w);
+    const input = createInputState();
+    for (let i = 0; i < 300; i++) {
+      Object.assign(input, createInputState(), { moveX: 1 });
+      c.update(1 / 60, input, 0);
+    }
+    expect(c.state.x).toBeLessThan(5.5);
+    w.decks.add(makeDeck(0, 0.8, 0, 40, 0.8, 0, 1.2, 'c'));
+    for (let i = 0; i < 300; i++) {
+      Object.assign(input, createInputState(), { moveX: 1 });
+      c.update(1 / 60, input, 0);
+    }
+    expect(c.state.x).toBeGreaterThan(10);
+    expect(c.state.y).toBeCloseTo(0.8);
+  });
+});

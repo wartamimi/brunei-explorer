@@ -3,7 +3,7 @@
  * rather than as magic numbers in systems.
  */
 export const GameConfig = {
-  version: '0.1.0',
+  version: '0.6.0',
 
   player: {
     walkSpeed: 2.2, // m/s
@@ -38,8 +38,8 @@ export const GameConfig = {
   },
 
   world: {
-    /** Chunk size in metres. Initial value; tune after profiling (spec section 4.2). */
-    chunkSize: 500,
+    /** Chunk size in metres; must match public/world/metadata/world.json (spec 4.2). */
+    chunkSize: 1000,
     testAreaSize: 240,
   },
 

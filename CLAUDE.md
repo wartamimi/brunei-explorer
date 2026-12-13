@@ -31,8 +31,9 @@ Headless runs use SwiftShader (software WebGL), so FPS numbers from CI are NOT d
 6. Never load the whole country at once. Real-world content goes through the chunk
    streaming system (Phase 4) using `GeographicCoordinates.ts` (UTM 50N).
 7. **Never invent geographic coordinates.** Landmark coordinates come only from a cited
-   source (OSM element id or official dataset) recorded in `src/config/DistrictConfig.ts`
-   with `status: 'verified'` and `source`. Unknown = `null` + `status: 'unverified'`.
+   source (OSM element id or official dataset) via the pipeline (`LANDMARKS` in
+   `scripts/pipeline/build_world.py` -> `public/world/metadata/world.json`) with
+   `status: 'verified'` and `source`. Unknown = no coordinates + `status: 'unverified'`.
 8. Clearly label placeholder vs verified content in code, UI text and docs.
 9. Licences: only original, CC0 or properly licensed assets. Record every asset and dataset
    (source, licence, date) in `docs/ASSETS.md` and `public/assets/manifest.json`.
@@ -51,7 +52,7 @@ work; feature exercised in the running game; asset loading + error path works; p
 impact noted (draw calls / triangles from the FPS overlay, real-device FPS when available);
 README + roadmap + docs updated. A running dev server is not evidence of done.
 
-## Code map (milestone 1)
+## Code map (v0.6.0)
 
 - `src/core/` Game (state machine + orchestration), GameLoop (fixed-step), Renderer,
   SceneManager, AssetManager
@@ -60,11 +61,21 @@ README + roadmap + docs updated. A running dev server is not evidence of done.
   SettingsMenu, HUD
 - `src/player/` PlayerController (kinematic), PlayerCollision (`CollisionWorld`), Player
   (procedural rig), CharacterAnimator, ThirdPersonCamera
-- `src/world/` TestEnvironment (sandbox, not Brunei), GeographicCoordinates, ChunkManager (math only)
+- `src/world/` WorldManager (real Brunei: metadata, collision, water, landmarks, walk paths),
+  ChunkManager (streaming/LOD/retry), `chunk.worker.ts` + ChunkBuilder (pure geometry build),
+  ChunkTypes, HeightField, WorldMaterials, VegetationModels, LandmarkModels (procedural
+  approximations), DistrictTracker, TestEnvironment (`?world=test` sandbox), GeographicCoordinates
+- `src/environment/` LightingManager (`applyAtmosphere`), DayNightManager, WeatherManager, AudioEnvironment
+- `src/gameplay/` ExplorationTracker (discovery, collection %, exploration %)
+- `src/navigation/` NavigationManager (straight-line guidance)
+- `src/npc/` NPCManager (instanced pedestrians)
+- `src/ui/` also MapScreen, MiniMap, MapRenderer, PhotoMode
+- `scripts/pipeline/` offline world data build (see docs/WORLD_DATA.md)
 - `src/performance/` QualityManager (presets + detection), PerformanceMonitor (dynamic resolution)
 - `src/save/` IndexedDB Database + SaveManager (validated, recoverable saves)
 
-Debug hook for tests/devices: `window.__BRUNEI__.debug()` and `.teleport(x,y,z,facing)`.
+Debug hook for tests/devices: `window.__BRUNEI__.debug()`, `.teleport(x,y,z,facing)`,
+`.fastTravel(id)`, `.setTime(h)`, `.setWeather(k)`, `.setDestination(id)`, `.setCamera(yaw,pitch,dist)`.
 Add `?assetTest=missing` to the URL to exercise asset error recovery.
 
 ## Conventions

@@ -1,5 +1,5 @@
 import type { QualityLevel } from '../performance/QualityManager';
-import type { Settings } from '../save/SaveManager';
+import type { Settings, TimeFlow, WeatherSetting } from '../save/SaveManager';
 import { el } from './dom';
 
 export class SettingsMenu {
@@ -8,6 +8,10 @@ export class SettingsMenu {
   private readonly sens: HTMLInputElement;
   private readonly sensValue: HTMLSpanElement;
   private readonly fps: HTMLInputElement;
+  private readonly sound: HTMLInputElement;
+  private readonly minimap: HTMLInputElement;
+  private readonly weatherButtons = new Map<WeatherSetting, HTMLButtonElement>();
+  private readonly timeButtons = new Map<TimeFlow, HTMLButtonElement>();
   private readonly detected: HTMLDivElement;
   private readonly notice: HTMLDivElement;
   onChange?: (s: Settings) => void;
@@ -45,6 +49,47 @@ export class SettingsMenu {
       this.settings.showFps = this.fps.checked;
       this.emit();
     });
+    this.sound = el('input', { attrs: { type: 'checkbox' }, testid: 'sound' });
+    this.sound.addEventListener('change', () => {
+      this.settings.sound = this.sound.checked;
+      this.emit();
+    });
+    this.minimap = el('input', { attrs: { type: 'checkbox' }, testid: 'show-minimap' });
+    this.minimap.addEventListener('change', () => {
+      this.settings.minimap = this.minimap.checked;
+      this.emit();
+    });
+    const wRow = el('div', { className: 'seg', testid: 'weather-options' });
+    for (const [id, text] of [
+      ['auto', 'AUTO'],
+      ['clear', 'CERAH'],
+      ['cloudy', 'MENDUNG'],
+      ['rain', 'HUJAN'],
+    ] as [WeatherSetting, string][]) {
+      const b = el('button', { className: 'seg-btn', text, testid: `weather-${id}` });
+      b.addEventListener('click', () => {
+        this.settings.weather = id;
+        this.sync();
+        this.emit();
+      });
+      this.weatherButtons.set(id, b);
+      wRow.append(b);
+    }
+    const tRow = el('div', { className: 'seg', testid: 'time-options' });
+    for (const [id, text] of [
+      ['normal', 'NORMAL'],
+      ['slow', 'PERLAHAN'],
+      ['paused', 'HENTI'],
+    ] as [TimeFlow, string][]) {
+      const b = el('button', { className: 'seg-btn', text, testid: `time-${id}` });
+      b.addEventListener('click', () => {
+        this.settings.timeFlow = id;
+        this.sync();
+        this.emit();
+      });
+      this.timeButtons.set(id, b);
+      tRow.append(b);
+    }
     this.detected = el('div', { className: 'settings-hint', testid: 'detected-quality' });
     this.notice = el('div', { className: 'settings-hint warn' });
     const close = el('button', { className: 'menu-btn primary', text: 'TUTUP', testid: 'btn-settings-close' });
@@ -59,6 +104,12 @@ export class SettingsMenu {
         this.notice,
         el('label', { className: 'field-label' }, ['Sensitiviti kamera ', this.sensValue]),
         this.sens,
+        el('label', { className: 'field-label', text: 'Cuaca' }),
+        wRow,
+        el('label', { className: 'field-label', text: 'Peredaran masa (1 jam permainan = 1 minit)' }),
+        tRow,
+        el('label', { className: 'field-row' }, [this.sound, ' Bunyi persekitaran (hujan, angin, serangga)']),
+        el('label', { className: 'field-row' }, [this.minimap, ' Tunjuk minimap']),
         el('label', { className: 'field-row' }, [this.fps, ' Tunjuk FPS dan statistik prestasi']),
         close,
       ]),
@@ -81,6 +132,10 @@ export class SettingsMenu {
     this.sens.value = String(this.settings.cameraSensitivity);
     this.sensValue.textContent = `${this.settings.cameraSensitivity.toFixed(1)}×`;
     this.fps.checked = this.settings.showFps;
+    this.sound.checked = this.settings.sound;
+    this.minimap.checked = this.settings.minimap;
+    for (const [id, b] of this.weatherButtons) b.classList.toggle('active', id === this.settings.weather);
+    for (const [id, b] of this.timeButtons) b.classList.toggle('active', id === this.settings.timeFlow);
   }
 
   private emit(): void {

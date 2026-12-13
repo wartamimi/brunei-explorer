@@ -29,7 +29,7 @@ export class MainMenu {
         el('div', { className: 'menu-buttons' }, [play, this.resumeBtn, settings]),
         el('p', {
           className: 'menu-note',
-          text: 'Milestone 1: kawasan ujian untuk kawalan watak dan kamera. Bandar Seri Begawan menyusul dalam Fasa 3.',
+          text: 'Terokai Brunei Darussalam: empat daerah dibina daripada data OpenStreetMap dan ketinggian Copernicus. Temui mercu tanda, gunakan peta dan perjalanan pantas.',
         }),
       ]),
       el('div', { className: 'rotate-hint', text: 'Pusingkan telefon ke landscape untuk pengalaman terbaik ⟳' }),

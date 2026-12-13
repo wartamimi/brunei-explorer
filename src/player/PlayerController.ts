@@ -136,6 +136,21 @@ export class PlayerController {
       s.vx = Math.abs(realVx) < Math.abs(s.vx) ? realVx : s.vx;
       s.vz = Math.abs(realVz) < Math.abs(s.vz) ? realVz : s.vz;
     }
+    // Deep water blocks movement (unless standing on a bridge/boardwalk deck).
+    if (!this.world.isWalkable(this.push.x, this.push.z, s.y) && this.world.isWalkable(s.x, s.z, s.y)) {
+      if (this.world.isWalkable(this.push.x, s.z, s.y)) {
+        this.push.z = s.z;
+        s.vz = 0;
+      } else if (this.world.isWalkable(s.x, this.push.z, s.y)) {
+        this.push.x = s.x;
+        s.vx = 0;
+      } else {
+        this.push.x = s.x;
+        this.push.z = s.z;
+        s.vx = 0;
+        s.vz = 0;
+      }
+    }
     s.x = this.push.x;
     s.z = this.push.z;
 
