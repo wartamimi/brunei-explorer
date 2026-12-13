@@ -41,10 +41,20 @@ test.describe('Phase 3-4: Bandar Seri Begawan and world streaming', () => {
     const vp = page.viewportSize()!;
     const before = (await debug(page)).player!;
     await touch.drag(1, vp.width * 0.15, vp.height * 0.7, vp.width * 0.15, vp.height * 0.7 - 80, 6, false);
-    await page.waitForTimeout(2500);
+    await page.waitForFunction(() => window.__BRUNEI__!.debug().player!.motion === 'walk');
+    // Poll instead of a fixed wait: on slow CI renderers the fixed-step simulation runs
+    // behind wall-clock time, so the distance covered in a fixed 2.5 s varies.
+    await page.waitForFunction(
+      ([bx, bz]) => {
+        const p = window.__BRUNEI__!.debug().player!;
+        return Math.hypot(p.x - bx, p.z - bz) > 3;
+      },
+      [before.x, before.z] as const,
+      { timeout: 15_000 },
+    );
     const after = (await debug(page)).player!;
     await touch.up(1);
-    expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(3);
+    expect(after.grounded).toBe(true);
     expect(after.y).toBeGreaterThan(-1);
   });
 
