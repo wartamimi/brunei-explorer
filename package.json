@@ -1,0 +1,28 @@
+{
+  "name": "brunei-explorer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brunei Explorer Web Edition - 3D open-world exploration of Brunei Darussalam for Android mobile browsers",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "validate": "npm run build && npm run test && npm run test:e2e"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.187.0",
+    "typescript": "~5.9.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

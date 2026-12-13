@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "note": "Asset manifest. Only list files that actually exist under public/assets. See docs/ASSETS.md for licence records.",
+  "assets": {}
+}

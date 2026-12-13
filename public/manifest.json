@@ -1,0 +1,19 @@
+{
+  "name": "Brunei Explorer",
+  "short_name": "Brunei Explorer",
+  "description": "3D open-world exploration of Brunei Darussalam",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b1d2a",
+  "theme_color": "#0b1d2a",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
