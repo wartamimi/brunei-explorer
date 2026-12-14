@@ -13,7 +13,10 @@ export class SceneManager {
   environment: TestEnvironment | null = null;
   world: WorldManager | null = null;
 
-  constructor(renderer: THREE.WebGLRenderer, aspect: number) {
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    aspect: number,
+  ) {
     this.camera = new THREE.PerspectiveCamera(GameConfig.camera.fov, aspect, GameConfig.camera.near, 2000);
     this.lighting = new LightingManager(this.scene, renderer);
   }
@@ -42,6 +45,7 @@ export class SceneManager {
     if (this.world) return this.world;
     const w = new WorldManager(q);
     await w.load(progress);
+    w.setRenderer(this.renderer);
     this.scene.add(w.group);
     this.world = w;
     this.applyQuality(q);

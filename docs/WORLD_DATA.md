@@ -9,6 +9,7 @@ under `public/world/`. The browser never downloads raw datasets.
 | --- | --- | --- |
 | Overture Maps release `2026-11-18.0` (divisions, transportation, base water/land/land_use/infrastructure, buildings) | Country + district borders, roads and bridges, rivers/sea, land cover, building footprints, landmark geometry | OSM-derived layers: © OpenStreetMap contributors, ODbL 1.0. Buildings also include Google Open Buildings (CC BY 4.0 / ODbL) and Microsoft ML Buildings (ODbL). |
 | Copernicus DEM GLO-30 (AWS open data, tiles N04-N05 E114-E115) | Terrain heights | © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA |
+| Sentinel-2 L2A, collection `sentinel-2-c1-l2a` (Element 84 Earth Search mirror on AWS Open Data), MGRS tiles 50N KK/KL/LK/LL and 49N HE/HF, 2024-2025 | Real ground colour (cloud-free median composite, 20 m) | Free and open Copernicus data: "Contains modified Copernicus Sentinel data 2024-2025" |
 
 Why Overture instead of the OSM API: the build environment cannot reach openstreetmap.org,
 Overpass or Geofabrik. Overture's OSM-derived records keep the original OSM element id
@@ -24,7 +25,16 @@ Microsoft ML 102,214, OpenStreetMap 82,793. After clipping to Brunei land: 194,2
 pip install -r scripts/pipeline/requirements.txt
 bash scripts/pipeline/fetch_all.sh        # downloads into .cache/geo (not committed)
 python3 scripts/pipeline/build_world.py   # writes public/world/
+# satellite ground colour (after build_world, which rewrites world.json):
+python3 scripts/pipeline/s2_scenes.py     # list scenes + cloud cover -> .cache/s2/scenes.json
+python3 scripts/pipeline/s2_composite.py  # cloud-masked median (SCL) of the clearest 12 scenes per tile
+python3 scripts/pipeline/s2_tiles.py      # public/world/sat/<cx>_<cz>.webp + world.json flag 16
 ```
+
+The composite uses the scene classification layer (SCL) to keep only vegetation, bare soil,
+water and unclassified pixels, then takes a per-pixel median. Pixels cloudy in every scene
+are filled from coarser levels. Zone 49 tiles are warped onto the zone 50 grid.
+No Google Maps / Google Earth imagery is used anywhere.
 
 ## Coordinate system
 
@@ -34,7 +44,11 @@ UTM zone 50N (EPSG:32650), origin at OSM node `n1699083598` (Bandar Seri Begawan
 ## Output format
 
 - `metadata/world.json`: origin, chunk size (1000 m), chunk index `[cx, cz, flags]`
-  (flags: 1 buildings, 2 roads, 4 water, 8 land), district rings, landmarks, spawn, attribution.
+  (flags: 1 buildings, 2 roads, 4 water, 8 land, 16 satellite image), district rings, landmarks, spawn,
+  attribution, and a `satellite` block.
+- `sat/<cx>_<cz>.webp`: 64x64 Sentinel-2 colour per land chunk (15.6 m per pixel, row 0 = north edge).
+  `SatelliteLayer` streams them into one toroidal 1024x1024 texture (slot = chunk mod 16) that the
+  terrain shader samples by world position; the synthesised ground layers add close-range detail.
 - `metadata/overview.json`: simplified outline, districts, major roads, water, town names (map/minimap).
 - `chunks/<cx>_<cz>.json` (6,785 files, about 41.6 MB raw / 14.6 MB gzip in total, loaded on demand):
   33x33 heights (delta-encoded decimetres), 17x17 land cover, buildings `[kind, heightDm, ringDm, name?]`,

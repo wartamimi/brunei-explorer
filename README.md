@@ -112,5 +112,6 @@ Map data © OpenStreetMap contributors (ODbL), via Overture Maps Foundation rele
 2026-11-18.0; building footprints also from Google Open Buildings (CC BY 4.0 / ODbL) and
 Microsoft ML Buildings (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and
 © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA.
+Ground colour: contains modified Copernicus Sentinel data 2024-2025 (Sentinel-2 L2A).
 Attribution is shown in-game on the map screen. All models, textures and sounds are
 generated in code. Details: [docs/WORLD_DATA.md](docs/WORLD_DATA.md), [docs/ASSETS.md](docs/ASSETS.md).

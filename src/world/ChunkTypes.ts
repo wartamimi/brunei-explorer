@@ -98,8 +98,10 @@ export interface WorldMeta {
   heightSamples: number;
   landSamples: number;
   bounds: { minX: number; minZ: number; maxX: number; maxZ: number };
-  /** [cx, cz, flags] flags: 1 buildings, 2 roads, 4 water, 8 land */
+  /** [cx, cz, flags] flags: 1 buildings, 2 roads, 4 water, 8 land, 16 satellite image */
   chunks: [number, number, number][];
+  /** Sentinel-2 ground colour tiles (scripts/pipeline/s2_tiles.py); absent in older builds. */
+  satellite?: { tile: number; path: string; flag: number; source: string };
   districts: DistrictData[];
   landmarks: LandmarkData[];
   spawn: { x: number; z: number; facing: number };

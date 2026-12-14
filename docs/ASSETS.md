@@ -51,6 +51,8 @@ Attribution is shown in-game at the bottom of the map screen (from `world.json`)
 | Overture Maps `2026-11-18.0` (OSM-derived layers) | s3://overturemaps-us-west-2/release/2026-11-18.0 | ODbL 1.0 (© OpenStreetMap contributors) | 2026-12-13 | Brunei bbox 114.0-115.4 E, 4.0-5.1 N |
 | Overture buildings: Google Open Buildings, Microsoft ML Buildings | same release | CC BY 4.0 / ODbL; ODbL | 2026-12-13 | same |
 | Copernicus DEM GLO-30 | https://copernicus-dem-30m.s3.amazonaws.com | Copernicus DEM licence (free, attribution: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA) | 2026-12-13 | N04-N05, E114-E115 |
+| Sentinel-2 L2A (collection sentinel-2-c1-l2a) | https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com | Copernicus Sentinel data, free and open (attribution: contains modified Copernicus Sentinel data 2024-2025) | 2026-12-14 | MGRS 50N KK/KL/LK/LL, 49N HE/HF; cloud-free median, 20 m |
+| ESA WorldCover 10 m v200 (2021) | https://esa-worldcover.s3.eu-central-1.amazonaws.com | CC BY 4.0 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium) | 2026-12-14 | tile N03E114 |
 
 ### Replacing a procedural landmark model
 1. Author an original model (or licence one) at real scale, origin at footprint centre, long axis on +X.

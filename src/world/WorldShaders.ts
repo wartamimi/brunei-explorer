@@ -83,8 +83,19 @@ export function patchWet(m: THREE.MeshStandardMaterial, key: string, u: WorldUni
  * Terrain: four splat layers from the `aux` weights (grass, forest floor, sand, urban
  * ground) plus rock on steep slopes, sampled at two scales against visible tiling.
  */
-export function patchTerrain(m: THREE.MeshStandardMaterial, u: WorldUniforms, ground: THREE.DataArrayTexture, noise: THREE.Texture, twoScale: boolean): void {
-  base(m, `terrain-${twoScale ? 2 : 1}`, u, { tGround: { value: ground }, tNoise: { value: noise } }, (s) => {
+/** Satellite colour layer uniforms shared by the terrain material (see SatelliteLayer). */
+export interface SatelliteUniforms {
+  tSat: THREE.IUniform<THREE.Texture>;
+  /** 1 / (slots * chunkSize). */
+  uSatScale: THREE.IUniform<number>;
+  /** 0 = procedural ground only, 1 = satellite colour where available. */
+  uSatOn: THREE.IUniform<number>;
+  /** Mean linear colour of each ground layer (grass, forest, sand, urban, rock): detail = sample / mean. */
+  uGroundMean: THREE.IUniform<THREE.Vector3[]>;
+}
+
+export function patchTerrain(m: THREE.MeshStandardMaterial, u: WorldUniforms, ground: THREE.DataArrayTexture, noise: THREE.Texture, twoScale: boolean, sat: SatelliteUniforms): void {
+  base(m, `terrain-${twoScale ? 2 : 1}`, u, { tGround: { value: ground }, tNoise: { value: noise }, ...sat }, (s) => {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aux;\nvarying vec4 vAux;\nvarying float vUpY;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAux = aux;\nvUpY = normal.y;');
@@ -94,8 +105,18 @@ export function patchTerrain(m: THREE.MeshStandardMaterial, u: WorldUniforms, gr
         `#include <common>
 uniform highp sampler2DArray tGround;
 uniform sampler2D tNoise;
+uniform sampler2D tSat;
+uniform float uSatScale;
+uniform float uSatOn;
+uniform vec3 uGroundMean[5];
 varying vec4 vAux;
 varying float vUpY;
+float satA = 0.0;
+#define SAT_GAIN 0.9
+#define SAT_SATURATION 1.6
+#define SAT_HAZE vec3(0.041, 0.074, 0.047)
+#define SAT_WARM vec3(1.05, 1.0, 0.84)
+#define SAT_NEAR 0.45
 ${twoScale ? '#define TWO_SCALE' : ''}
 ${MIP_FN}
 vec3 groundSample(float layer, vec2 a, vec2 b, vec2 ax, vec2 ay) {
@@ -151,13 +172,37 @@ vec3 groundSample(float layer, vec2 a, vec2 b, vec2 ax, vec2 ay) {
   float slope = 1.0 - clamp(vUpY, 0.0, 1.0);
   float rock = smoothstep(0.2, 0.34, slope + (fine - 0.5) * 0.12);
   if (rock > 0.01) g = mix(g, groundSample(4.0, ta, tb, ax, ay), rock);
+  vec3 proc = g;
   // large-scale brightness / hue variation
-  g *= 0.82 + 0.36 * nz.x;
-  g = mix(g, g * vec3(1.06, 1.0, 0.86), smoothstep(0.55, 0.8, nz.y) * 0.6);
-  diffuseColor.rgb *= g;
+  proc *= 0.82 + 0.36 * nz.x;
+  proc = mix(proc, proc * vec3(1.06, 1.0, 0.86), smoothstep(0.55, 0.8, nz.y) * 0.6);
+  // Real colour from the Sentinel-2 composite; the ground layers only add close-range detail
+  // (sample / layer mean, so their own hue does not shift the satellite colour).
+  vec4 sat = texture2D(tSat, vWPos.xz * uSatScale);
+  // Near the camera the hand-made ground layers carry more of the colour: 15 m satellite pixels are
+  // blurry up close, while far away the real colours carry the landscape.
+  float camDist = length(vWPos.xz - cameraPosition.xz);
+  satA = sat.a * uSatOn * mix(SAT_NEAR, 1.0, smoothstep(40.0, 350.0, camDist));
+  if (satA > 0.004) {
+    vec3 mean = w.x * uGroundMean[0] + w.y * uGroundMean[1] + w.z * uGroundMean[2] + w.w * uGroundMean[3];
+    mean = mix(mean, uGroundMean[4], rock);
+    vec3 detail = clamp(g / max(mean, vec3(0.02)), 0.0, 3.0);
+    detail = mix(vec3(dot(detail, vec3(0.3333))), detail, 0.5);
+    // TCI/255 -> albedo: gain, soft highlight knee (roofs/concrete), saturation back
+    // (L2A true colour is slightly hazy)
+    // dark-object haze removal, then gain
+    vec3 alb = max(sat.rgb - SAT_HAZE, 0.0) * SAT_GAIN * SAT_WARM;
+    alb = alb / (1.0 + alb * 2.6);
+    float al = dot(alb, vec3(0.2126, 0.7152, 0.0722));
+    alb = max(mix(vec3(al), alb, SAT_SATURATION), 0.0);
+    // large-scale variation is real now; keep only a touch of the procedural one
+    alb *= 0.92 + 0.16 * nz.x;
+    proc = mix(proc, alb * detail, satA);
+  }
+  diffuseColor.rgb *= proc;
 }`,
       )
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(1.0, 0.68, uWet);')
+      .replace('#include <color_fragment>', '#if defined( USE_COLOR )\ndiffuseColor.rgb *= mix(vColor.rgb, vec3(1.0), satA);\n#endif\ndiffuseColor.rgb *= mix(1.0, 0.68, uWet);')
       .replace('#include <roughnessmap_fragment>', WET_FRAG.replace('WET_GLOSS', '0.7'));
   });
 }
