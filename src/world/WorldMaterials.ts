@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { QualitySettings } from '../performance/QualityManager';
 import type { MeshGroup } from './ChunkBuilder';
 import { createWorldTextures, type WorldTextureSet } from './WorldTextures';
+import { Diagnostics, type ShaderFailure } from '../core/Diagnostics';
 import { createWorldUniforms, patchFacade, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type WorldUniforms } from './WorldShaders';
 
 /**
@@ -22,6 +23,9 @@ export class WorldMaterials {
   private rainTarget = 0;
   private windTarget = 0.3;
   private lastTime = 0;
+  private disposed = false;
+  /** Patched materials with their shader key and a plain colour to fall back to. */
+  private readonly patched: { m: THREE.MeshStandardMaterial; key: string; color: number }[] = [];
 
   constructor(q: QualitySettings) {
     const detail = q.level === 'high' ? 2 : q.level === 'medium' ? 1 : 0;
@@ -72,6 +76,17 @@ export class WorldMaterials {
     };
     this.tree = std({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
     patchTree(this.tree, u);
+    const fb = (m: THREE.MeshStandardMaterial, color: number): void => {
+      this.patched.push({ m, key: m.customProgramCacheKey(), color });
+    };
+    fb(terrain, 0x7d9150);
+    fb(walls, 0xe2ddd2);
+    fb(roofs, 0xa0a0a0);
+    fb(water, 0x3f6a66);
+    fb(this.ocean, 0x2f6478);
+    for (const m of [roadsMajor, roadsMinor, paths, bridges, wood]) fb(m, 0xffffff);
+    fb(this.tree, 0xffffff);
+    Diagnostics.onShaderFailure((f) => this.handleShaderFailure(f));
     this.lampPost = std({ color: 0x5a5f66, roughness: 0.5, metalness: 0.6 });
     this.lampHead = std({ color: 0xf6efd8, emissive: 0xffd58a, emissiveIntensity: 0.1 });
   }
@@ -115,7 +130,31 @@ export class WorldMaterials {
     this.uniforms.uWind.value = this.windTarget;
   }
 
+  /**
+   * A GPU rejected one of the patched shaders: switch that material to the plain three.js
+   * shader so the world still draws (simpler look, but never a blank screen).
+   */
+  private handleShaderFailure(f: ShaderFailure): void {
+    if (this.disposed) return;
+    for (const p of this.patched) {
+      if (!f.cacheKey.includes(p.key)) continue;
+      const fallbackKey = `${p.key}-fallback`;
+      if (p.m.customProgramCacheKey() === fallbackKey) continue;
+      p.m.onBeforeCompile = () => {};
+      p.m.customProgramCacheKey = () => fallbackKey;
+      p.m.color.setHex(p.color);
+      p.m.needsUpdate = true;
+      Diagnostics.add(`Fallback: ${p.key}`);
+    }
+  }
+
+  /** Diagnostics fallback: plain three.js shaders for every patched material. */
+  fallbackAll(): void {
+    for (const p of this.patched) this.handleShaderFailure({ cacheKey: p.key, log: 'manual' });
+  }
+
   dispose(): void {
+    this.disposed = true;
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;
     this.textures.dispose();

@@ -184,3 +184,10 @@ input[type=range] { width: 100%; accent-color: var(--gold); height: 28px; }
   .minimap { width: 92px; height: 92px; }
   .hud-corner { top: calc(58px + var(--safe-t)); }
 }
+
+/* On-device diagnostics (script / shader errors on real phones). */
+.diag-panel {
+  position: fixed; left: 8px; bottom: 8px; z-index: 100; max-width: min(92vw, 720px); max-height: 45vh; overflow: auto;
+  white-space: pre-wrap; font: 11px/1.35 ui-monospace, monospace; color: #ffd9d0;
+  background: rgba(60, 8, 8, 0.88); border: 1px solid #ff8a7a; border-radius: 8px; padding: 8px 10px;
+}

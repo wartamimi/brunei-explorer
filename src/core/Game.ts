@@ -1,3 +1,4 @@
+import { Diagnostics } from './Diagnostics';
 import * as THREE from 'three';
 import { GameConfig } from '../config/GameConfig';
 import { AudioEnvironment } from '../environment/AudioEnvironment';
@@ -133,6 +134,8 @@ export class Game {
   private photoBaseExposure = 1;
   private travel: { x: number; z: number; id: string; name: string; started: number } | null = null;
   private envTimer = 0;
+  /** Blank-frame watchdog: stage 0 = watching, then progressively simpler rendering. */
+  private blank = { timer: 3, stage: 0, checks: 0, flat: 0 };
   private time = 0;
 
   private readonly menu: MainMenu;
@@ -252,6 +255,7 @@ export class Game {
       if (!this.renderer) {
         this.loading.setProgress(0.02, 'Menyediakan grafik WebGL 2');
         this.renderer = new Renderer(this.canvas, this.quality);
+        Diagnostics.attachRenderer(this.renderer.renderer);
         this.renderer.onContextLost = () => {
           this.loop?.stop();
           this.hud.toast('Konteks grafik hilang. Memulihkan…', 5000);
@@ -720,6 +724,57 @@ export class Game {
     this.settingsMenu.setNotice(notes.join(' '));
   }
 
+  /**
+   * Some phone GPUs may render the new world shaders as a plain white (or black) frame. Right
+   * after a render, sample a few pixels; if the whole frame is one flat colour, step down:
+   * first drop the environment map, then the custom world shaders. Each step is reported in
+   * the on-screen diagnostics so the cause is visible on the device.
+   */
+  private checkBlankFrame(dt: number): void {
+    const b = this.blank;
+    if (b.checks > 12 || !this.renderer || !this.sceneManager || !this.world) return;
+    b.timer -= dt;
+    if (b.timer > 0) return;
+    b.timer = 1.5;
+    b.checks++;
+    const gl = this.renderer.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const px = new Uint8Array(4);
+    let flat = true;
+    let first: number[] | null = null;
+    for (const [fx, fy] of [[0.5, 0.5], [0.2, 0.25], [0.8, 0.3], [0.3, 0.8], [0.7, 0.75], [0.5, 0.1]] as const) {
+      gl.readPixels(Math.floor(w * fx), Math.floor(h * fy), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const c = [px[0]!, px[1]!, px[2]!];
+      if (!first) first = c;
+      else if (Math.abs(c[0]! - first[0]!) + Math.abs(c[1]! - first[1]!) + Math.abs(c[2]! - first[2]!) > 12) flat = false;
+    }
+    if (!flat || !first) {
+      if (b.stage > 0) Diagnostics.add(`Paparan pulih selepas langkah ${b.stage}.`);
+      b.checks = 99;
+      return;
+    }
+    // act only after two flat checks in a row (a camera looking at plain sky is not a fault)
+    if (++b.flat < 2) return;
+    b.flat = 0;
+    const sm = this.sceneManager;
+    const gpu = Diagnostics.gpu || 'unknown';
+    if (b.stage === 0) {
+      Diagnostics.add(`Skrin rata rgb(${first.join(',')}) · ${this.quality.level} · ${gpu}. Langkah 1: matikan env map.`);
+      sm.lighting.disableEnvironment();
+      b.stage = 1;
+    } else if (b.stage === 1) {
+      Diagnostics.add('Masih rata. Langkah 2: shader dunia biasa.');
+      this.world.materials.fallbackAll();
+      b.stage = 2;
+    } else if (b.stage === 2) {
+      Diagnostics.add('Masih rata. Langkah 3: matikan langit.');
+      sm.lighting.disableSky();
+      b.stage = 3;
+      b.checks = 99;
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Per-frame
   // ---------------------------------------------------------------------------
@@ -848,6 +903,7 @@ export class Game {
     sm.lighting.update(dt);
     sm.lighting.follow(this.player.object.position, sm.camera);
     r.render(sm.scene, sm.camera);
+    this.checkBlankFrame(dt);
     this.input.endFrame();
 
     // Performance + dynamic resolution

@@ -158,6 +158,23 @@ export class LightingManager {
     return this.sky ? this.sky.uniforms.uZenith.value : this.fogColor;
   }
 
+  /** Diagnostics fallback: stop using the PMREM environment map. */
+  disableEnvironment(): void {
+    this.pmrem?.dispose();
+    this.pmrem = null;
+    this.envRT?.dispose();
+    this.envRT = null;
+    this.scene.environment = null;
+    this.baseEnv = 0;
+    this.baseHemi = Math.max(this.baseHemi, 1.05);
+  }
+
+  /** Diagnostics fallback: hide the sky dome and clear to the horizon colour instead. */
+  disableSky(): void {
+    if (this.sky) this.sky.mesh.visible = false;
+    this.renderer.setClearColor(this.fogColor);
+  }
+
   /** Advance cloud drift. */
   update(dt: number): void {
     this.time += dt;

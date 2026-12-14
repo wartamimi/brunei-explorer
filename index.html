@@ -12,6 +12,28 @@
     <meta name="claude:search" content="A 3D third-person exploration game prototype that runs in the browser, built for Android phones in landscape. The player walks, runs and jumps through a tropical test town with palm trees, a canal and a wooden bridge using a touch joystick and camera drag. Open-world game prototype in the style of third-person adventure games." />
   </head>
   <body>
+    <script>
+      // Boot watchdog: if the game never shows its menu (script failed to load or crashed),
+      // show what went wrong instead of a blank page. Plain ES5 on purpose.
+      (function () {
+        var errs = [];
+        window.addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t !== window && (t.src || t.href)) errs.push('Gagal muat: ' + (t.src || t.href));
+          else errs.push('JS: ' + e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')');
+        }, true);
+        window.addEventListener('unhandledrejection', function (e) {
+          errs.push('Promise: ' + ((e.reason && e.reason.message) || e.reason));
+        });
+        setTimeout(function () {
+          if (window.__BRUNEI_BOOTED__) return;
+          var d = document.createElement('div');
+          d.setAttribute('style', 'position:fixed;left:8px;right:8px;bottom:8px;z-index:999;background:#400;color:#fdd;font:12px monospace;padding:8px;white-space:pre-wrap;border-radius:8px');
+          d.textContent = 'Diagnostik: game tidak bermula.\n' + navigator.userAgent + '\n' + (errs.join('\n') || 'Tiada ralat direkod.');
+          document.body.appendChild(d);
+        }, 10000);
+      })();
+    </script>
     <div id="app">
       <canvas id="game-canvas" aria-label="Brunei Explorer 3D view"></canvas>
       <div id="ui-root"></div>
