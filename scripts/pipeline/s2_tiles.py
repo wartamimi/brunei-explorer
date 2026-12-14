@@ -64,7 +64,20 @@ rgb = fill(rgb, valid)
 x = np.clip(rgb / 255.0, 0, 1)
 x = np.where(x <= 0.0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - 0.055)
 srgb = (x * 255 + 0.5).astype(np.uint8)
-im = Image.fromarray(srgb)
+# Alpha = 128 + 127 * vegetation fraction from ESA WorldCover (tree, shrub, grass, crop,
+# wetland, mangrove), so the shader can bring back the green of mixed 20 m pixels while
+# keeping built-up ground neutral. Alpha 0 (cleared slot) still means "no satellite".
+veg = np.ones(valid.shape, np.float32) * 0.5
+wcp = os.path.join(ROOT, '.cache', 'wc', 'worldcover.npy')
+if os.path.exists(wcp):
+    wc = np.load(wcp)
+    wg = json.load(open(os.path.join(ROOT, '.cache', 'wc', 'worldcover.json')))
+    assert abs(wg['utmWest'] - g['utmWest']) < 1e-6 and abs(wg['utmNorth'] - g['utmNorth']) < 1e-6 and wg['px'] * 2 == g['px']
+    v10 = np.isin(wc, [10, 20, 30, 40, 90, 95]).astype(np.float32)
+    h2, w2 = min(valid.shape[0], wc.shape[0] // 2), min(valid.shape[1], wc.shape[1] // 2)
+    veg[:h2, :w2] = v10[:h2 * 2, :w2 * 2].reshape(h2, 2, w2, 2).mean(axis=(1, 3))
+alpha = (128 + veg * 127 + 0.5).astype(np.uint8)
+im = Image.fromarray(np.dstack([srgb, alpha]), 'RGBA')
 
 world = json.load(open(WORLD))
 ox, oy = g['originUtm']; x0 = g['utmWest']; n1 = g['utmNorth']; px = g['px']
@@ -81,9 +94,12 @@ for c in world['chunks']:
         k = 1000.0 / px
         r0, r1, c0, c1 = int(max(row, 0)), int(min(row + k, m.shape[0])), int(max(col, 0)), int(min(col + k, m.shape[1]))
         if r1 > r0 and c1 > c0 and valid[r0:r1, c0:c1].mean() > 0.02:
-            t = im.resize((TILE, TILE), Image.BICUBIC, box=(col, row, col + k, row + k))
+            # crop first: resizing an RGBA image premultiplies the whole source on every call
+            bx0, by0 = max(int(col) - 3, 0), max(int(row) - 3, 0)
+            sub = im.crop((bx0, by0, int(col + k) + 4, int(row + k) + 4))
+            t = sub.resize((TILE, TILE), Image.BICUBIC, box=(col - bx0, row - by0, col - bx0 + k, row - by0 + k))
             p = os.path.join(OUT, f'{cx}_{cz}.webp')
-            t.save(p, 'WEBP', quality=QUALITY, method=6)
+            t.save(p, 'WEBP', quality=QUALITY, method=4, alpha_quality=100)
             size += os.path.getsize(p); made += 1
             flags |= FLAG_SAT
     c[2] = flags

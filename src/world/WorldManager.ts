@@ -117,6 +117,7 @@ export class WorldManager implements ChunkSink {
         radii: lodRadiiFor(this.quality),
         vegetation: this.quality.vegetationDensity,
         streetLamps: true,
+        pavements: this.quality.level !== 'low',
         shadows: this.quality.shadows,
         workers: cores >= 6 ? 2 : 1,
       },
@@ -260,6 +261,7 @@ export class WorldManager implements ChunkSink {
     this.quality = q;
     this.chunks.setRadii(lodRadiiFor(q));
     this.chunks.setVegetation(q.vegetationDensity);
+    this.chunks.setPavements(q.level !== 'low');
   }
 
   update(dt: number, x: number, z: number): void {

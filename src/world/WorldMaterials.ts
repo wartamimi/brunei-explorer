@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { QualitySettings } from '../performance/QualityManager';
 import type { MeshGroup } from './ChunkBuilder';
+import { setLandmarkNight } from './LandmarkModels';
 import { createWorldTextures, type WorldTextureSet } from './WorldTextures';
 import { Diagnostics, type ShaderFailure } from '../core/Diagnostics';
-import { createWorldUniforms, patchFacade, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type SatelliteUniforms, type WorldUniforms } from './WorldShaders';
+import { createWorldUniforms, patchFacade, patchRoad, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type SatelliteUniforms, type WorldUniforms } from './WorldShaders';
 
 /**
  * Shared materials for every streamed chunk (one material per mesh group keeps draw calls
@@ -58,7 +59,7 @@ export class WorldMaterials {
     this.ocean = std({ color: 0x1d4656, roughness: 0.07, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
     patchWater(this.ocean, 'ocean', u, t.waterNormal, 0.6, detail === 0);
     const roadsMajor = std({ map: t.asphaltMajor, roughness: 0.88, ...decal });
-    patchWet(roadsMajor, 'major', u);
+    patchRoad(roadsMajor, u);
     const roadsMinor = std({ map: t.asphaltMinor, roughness: 0.9, ...decal });
     patchWet(roadsMinor, 'minor', u);
     const paths = std({ map: t.paving, roughness: 0.85, ...decal });
@@ -107,6 +108,7 @@ export class WorldMaterials {
   /** 0 = day, 1 = night. Drives lit windows and street lamps. */
   setNight(f: number): void {
     this.uniforms.uNight.value = f;
+    setLandmarkNight(f);
     if (Math.abs(f - this.night) < 0.005) return;
     this.night = f;
     this.lampHead.emissiveIntensity = 0.1 + f * 3.0;

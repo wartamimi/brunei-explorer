@@ -61,7 +61,7 @@ export interface DebugState {
   drawCalls: number;
   capabilities: DeviceCapabilities | null;
   world: WorldId;
-  streaming: { loaded: number; pending: number; errors: number; progress: number; lastBuildMs: number } | null;
+  streaming: { loaded: number; pending: number; errors: number; progress: number; lastBuildMs: number; satellite: number } | null;
   district: string | null;
   discovered: string[];
   collection: number;
@@ -997,6 +997,7 @@ export class Game {
             errors: this.world.chunks.errors,
             progress: this.world.chunks.progress(),
             lastBuildMs: this.world.chunks.lastBuildMs,
+            satellite: this.world.satellite?.loadedCount ?? 0,
           }
         : null,
       district: this.districts?.current?.id ?? null,

@@ -29,6 +29,8 @@ test.describe('Phase 3-4: Bandar Seri Begawan and world streaming', () => {
     expect(Math.hypot(d.player!.x + 204.4, d.player!.z - 17)).toBeLessThan(1);
     expect(d.streaming!.loaded).toBeGreaterThanOrEqual(4);
     expect(d.streaming!.errors).toBe(0);
+    // Sentinel-2 ground colour images stream in with the chunks
+    await expect.poll(async () => (await debug(page)).streaming!.satellite, { timeout: 15000 }).toBeGreaterThanOrEqual(4);
     expect(await distTo(page, 'omar-ali-saifuddien-mosque')).toBeLessThan(150);
     await expect(page.getByTestId('minimap')).toBeVisible();
     await expect(page.getByTestId('hud-clock')).toContainText(':');

@@ -80,9 +80,52 @@ export function patchWet(m: THREE.MeshStandardMaterial, key: string, u: WorldUni
 }
 
 /**
- * Terrain: four splat layers from the `aux` weights (grass, forest floor, sand, urban
- * ground) plus rock on steep slopes, sampled at two scales against visible tiling.
+ * Major roads: wetness plus procedural lane markings from the `aux` attribute (width in
+ * metres, one-way flag): edge lines, a dashed centre line on two-way roads and dashed lane
+ * lines, anti-aliased with fwidth so they stay clean at a distance.
  */
+export function patchRoad(m: THREE.MeshStandardMaterial, u: WorldUniforms): void {
+  base(m, 'road-major', u, {}, (s) => {
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aux;\nvarying vec2 vRoad;\nvarying vec2 vRoadUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aux;\nvRoadUv = uv;');
+    s.fragmentShader = s.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec2 vRoad;
+varying vec2 vRoadUv;
+float roadLine(float x, float c, float hw, float aa) {
+  return 1.0 - smoothstep(hw - aa, hw + aa, abs(x - c));
+}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+{
+  float W = max(vRoad.x, 2.0);
+  float across = vRoadUv.x * W;
+  float along = vRoadUv.y * W;
+  float aa = max(fwidth(across), 0.002) * 0.75;
+  float dash = step(fract(along / 9.0), 0.36);
+  float m = roadLine(across, 0.35, 0.07, aa) + roadLine(across, W - 0.35, 0.07, aa);
+  // one-way: lanes of ~3.4 m; two-way: an even count split by the centre line
+  float lanes = vRoad.y > 0.5 ? max(1.0, floor((W - 0.7) / 3.4 + 0.5)) : 2.0 * max(1.0, floor((W - 0.7) / 6.8 + 0.5));
+  for (int i = 1; i < 6; i++) {
+    float fi = float(i);
+    if (fi >= lanes) break;
+    m += roadLine(across, 0.35 + fi * (W - 0.7) / lanes, 0.06, aa) * dash;
+  }
+  // fade with distance (fwidth grows) so far roads do not turn grey
+  m = clamp(m, 0.0, 1.0) * (1.0 - smoothstep(0.08, 0.3, aa));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.82, 0.82, 0.78), m * 0.85);
+}
+diffuseColor.rgb *= mix(1.0, 0.62, uWet);`,
+      )
+      .replace('#include <roughnessmap_fragment>', WET_FRAG.replace('WET_GLOSS', '1.00'));
+  });
+}
+
 /** Satellite colour layer uniforms shared by the terrain material (see SatelliteLayer). */
 export interface SatelliteUniforms {
   tSat: THREE.IUniform<THREE.Texture>;
@@ -94,6 +137,10 @@ export interface SatelliteUniforms {
   uGroundMean: THREE.IUniform<THREE.Vector3[]>;
 }
 
+/**
+ * Terrain: four splat layers from the `aux` weights (grass, forest floor, sand, urban
+ * ground) plus rock on steep slopes, sampled at two scales against visible tiling.
+ */
 export function patchTerrain(m: THREE.MeshStandardMaterial, u: WorldUniforms, ground: THREE.DataArrayTexture, noise: THREE.Texture, twoScale: boolean, sat: SatelliteUniforms): void {
   base(m, `terrain-${twoScale ? 2 : 1}`, u, { tGround: { value: ground }, tNoise: { value: noise }, ...sat }, (s) => {
     s.vertexShader = s.vertexShader
@@ -113,7 +160,7 @@ varying vec4 vAux;
 varying float vUpY;
 float satA = 0.0;
 #define SAT_GAIN 0.9
-#define SAT_SATURATION 1.6
+#define SAT_SATURATION 1.3
 #define SAT_HAZE vec3(0.041, 0.074, 0.047)
 #define SAT_WARM vec3(1.05, 1.0, 0.84)
 #define SAT_NEAR 0.45
@@ -182,7 +229,9 @@ vec3 groundSample(float layer, vec2 a, vec2 b, vec2 ax, vec2 ay) {
   // Near the camera the hand-made ground layers carry more of the colour: 15 m satellite pixels are
   // blurry up close, while far away the real colours carry the landscape.
   float camDist = length(vWPos.xz - cameraPosition.xz);
-  satA = sat.a * uSatOn * mix(SAT_NEAR, 1.0, smoothstep(40.0, 350.0, camDist));
+  // alpha: 0 = no image, 0.5..1 = image with 0..100 % vegetation (ESA WorldCover)
+  float veg = clamp(sat.a * 2.0 - 1.0, 0.0, 1.0);
+  satA = clamp(sat.a * 2.0, 0.0, 1.0) * uSatOn * mix(SAT_NEAR, 1.0, smoothstep(40.0, 350.0, camDist));
   if (satA > 0.004) {
     vec3 mean = w.x * uGroundMean[0] + w.y * uGroundMean[1] + w.z * uGroundMean[2] + w.w * uGroundMean[3];
     mean = mix(mean, uGroundMean[4], rock);
@@ -192,9 +241,11 @@ vec3 groundSample(float layer, vec2 a, vec2 b, vec2 ax, vec2 ay) {
     // (L2A true colour is slightly hazy)
     // dark-object haze removal, then gain
     vec3 alb = max(sat.rgb - SAT_HAZE, 0.0) * SAT_GAIN * SAT_WARM;
-    alb = alb / (1.0 + alb * 2.6);
+    alb = alb / (1.0 + alb * 2.0);
     float al = dot(alb, vec3(0.2126, 0.7152, 0.0722));
-    alb = max(mix(vec3(al), alb, SAT_SATURATION), 0.0);
+    // vegetation: mixed pixels (canopy, lawn, roofs) read grey at 20 m; push them back to green
+    alb = mix(alb, al * vec3(0.78, 1.12, 0.55), veg * 0.45);
+    alb = max(mix(vec3(al), alb, mix(SAT_SATURATION, 2.0, veg)), 0.0);
     // large-scale variation is real now; keep only a touch of the procedural one
     alb *= 0.92 + 0.16 * nz.x;
     proc = mix(proc, alb * detail, satA);

@@ -3,7 +3,7 @@
 Every asset or dataset that ships must be listed here **and** in `public/assets/manifest.json`
 (machine-readable) with source, licence and date.
 
-## Current assets (v0.6.1)
+## Current assets (v0.6.2)
 
 No external image, model or sound files are used. Visuals and audio are generated in code;
 the only external inputs are the open geographic datasets listed under "Geographic data".
@@ -14,7 +14,7 @@ the only external inputs are the open geographic datasets listed under "Geograph
 | Test-sandbox textures (grass, asphalt, paving, facade, roof, wood) | `src/world/ProceduralTextures.ts` | Canvas-generated (placeholder) | Project original |
 | Palm trees | `src/world/TestEnvironment.ts` | Procedural instanced mesh (placeholder) | Project original |
 | Broadleaf trees (lumpy multi-blob crowns, wind sway in shader), street lamps | `src/world/VegetationModels.ts`, `src/world/WorldShaders.ts` | Procedural instanced mesh (placeholder) | Project original |
-| Landmark models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia) | `src/world/LandmarkModels.ts` | Procedural approximation on verified OSM footprint (placeholder for authored models) | Project original |
+| Landmark models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia) | `src/world/LandmarkModels.ts` | Procedural approximation on verified OSM footprint (arcades, minarets, domes and finials hand-built from general public knowledge; not surveyed, no photo or Google data used; placeholder for authored models) | Project original |
 | Pedestrians | `src/npc/NPCManager.ts` | Instanced primitives (placeholder) | Project original |
 | World textures: 5 ground layers (grass, forest floor, sand, urban ground, rock), 7 facade styles (plaster, shophouse, glass curtain wall, apartment, timber stilt house, metal cladding, civic arches), 4 roof types (corrugated metal, clay tile, concrete, rusty zinc), asphalt, paving, concrete, boardwalk, water ripples, cloud noise | `src/world/TextureSynth.ts` (pixels), `src/world/WorldTextures.ts` (GPU) | Synthesised in code at start-up (tileable fBm noise) | Project original |
 | World shading: terrain splatting, facade styles + lit windows, roofs, water, wet surfaces, tree wind | `src/world/WorldShaders.ts` | three.js material shader patches | Project original |

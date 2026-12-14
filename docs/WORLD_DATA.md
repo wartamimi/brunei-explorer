@@ -29,7 +29,15 @@ python3 scripts/pipeline/build_world.py   # writes public/world/
 python3 scripts/pipeline/s2_scenes.py     # list scenes + cloud cover -> .cache/s2/scenes.json
 python3 scripts/pipeline/s2_composite.py  # cloud-masked median (SCL) of the clearest 12 scenes per tile
 python3 scripts/pipeline/s2_tiles.py      # public/world/sat/<cx>_<cz>.webp + world.json flag 16
+# tree cover (also after build_world, which rewrites the chunks):
+python3 scripts/pipeline/wc_fetch.py      # ESA WorldCover 10 m -> .cache/wc
+python3 scripts/pipeline/wc_chunks.py     # chunk field "tc"
 ```
+
+Order matters: `s2_composite.py` and `fetch_overture.py ... buildings_attr` before `build_world.py`
+(it reads roof attributes and samples roof colours from the composite), then `s2_tiles.py` and
+`wc_chunks.py`, which patch the files `build_world.py` writes.
+`buildings_attr.parquet` comes from `fetch_overture.py buildings building .cache/geo/buildings_attr.parquet 114.0 4.0 115.4 5.1 id,height,num_floors,min_height,min_floor,roof_shape,roof_height,roof_direction,roof_orientation,roof_color,roof_material,facade_color,facade_material,is_underground,has_parts,sources`.
 
 The composite uses the scene classification layer (SCL) to keep only vegetation, bare soil,
 water and unclassified pixels, then takes a per-pixel median. Pixels cloudy in every scene
@@ -52,8 +60,9 @@ UTM zone 50N (EPSG:32650), origin at OSM node `n1699083598` (Bandar Seri Begawan
 - `metadata/overview.json`: simplified outline, districts, major roads, water, town names (map/minimap).
 - `chunks/<cx>_<cz>.json` (6,785 files, about 41.6 MB raw / 14.6 MB gzip in total, loaded on demand):
   33x33 heights (delta-encoded decimetres), 17x17 land cover, buildings `[kind, heightDm, ringDm, name?]`,
-  roads `[class, isBridge, widthDm, coords, name?]` (bridges carry explicit deck heights),
-  water `[levelDm, rings]`. Coordinates are integer decimetres relative to the chunk origin.
+  roads `[class, flags (1 bridge, 2 one-way), widthDm, coords, name?]` (bridges carry explicit deck heights),
+  water `[levelDm, rings]`, optional building attributes `{rs, rc, rm, rh, fc}` after the name,
+  optional `tc` tree cover (25x25 cells) and `ri` roundabout islands `[xDm, zDm, rDm]`. Coordinates are integer decimetres relative to the chunk origin.
 
 ## What is verified and what is approximated
 
@@ -63,6 +72,11 @@ UTM zone 50N (EPSG:32650), origin at OSM node `n1699083598` (Bandar Seri Begawan
 | Serasa Beach, Batang Duri, Ulu Temburong National Park | **Unverified**: no matching OSM element found; not placed in the world or on the map |
 | Building footprints | From data (OSM / ML footprints) |
 | Building heights | OSM `height`/`building:levels` where present; otherwise a **heuristic** from footprint area and type |
+| Roof shape / colour | OSM `roof:shape`, `roof:colour`, `roof:material` where tagged (only ~30 buildings inside Brunei); otherwise colour **classified from the Sentinel-2 pixel** at the building (approximate, a 20 m pixel mixes roof and surroundings) and a hip roof **assumed** for house-sized rectangular footprints |
+| Ground colour | Sentinel-2 composite, 20 m; building footprints filled from their surroundings |
+| Trees | Placement follows ESA WorldCover 2021 tree cover per 40 m cell; individual trees are random within the cell |
+| One-way roads | Overture access restriction "denied heading backward" (OSM `oneway=yes`); one-way major roads drawn about two lanes wide |
+| Roundabouts | **Detected by shape** (small near-circular faces between roads with no buildings inside); not from an OSM tag |
 | Terrain | Copernicus DSM smoothed with a minimum filter to remove tree canopy; still approximate in forest |
 | Landmark 3D models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia Museum) | **Procedural approximations** placed on the verified footprint and orientation; not survey or photogrammetry models |
 | Other landmarks (Kampong Ayer, Yayasan, Gadong, beaches, towns, ...) | Rendered from the generic data (footprints, stilt houses, boardwalks, roads); marked by discovery points |

@@ -42,8 +42,21 @@ export const RoadClass = {
 } as const;
 
 /** [kind, heightDm, ringDm, name?] */
-export type RawBuilding = [number, number, number[], string?];
-/** [classCode, isBridge(0|1), widthDm, coords (xz pairs, or xyz triples when bridge), name?] */
+/**
+ * Optional per-building attributes (build_world.py): rs roof shape h hipped / g gabled /
+ * s skillion / p pyramidal / f flat; rc roof colour 'rrggbb' (OSM roof:colour, else classified
+ * from Sentinel-2); rm roof material t tiles / m metal; rh roof height dm; fc facade colour.
+ */
+export interface BuildingAttrs {
+  rs?: 'h' | 'g' | 's' | 'p' | 'f';
+  rc?: string;
+  rm?: 't' | 'm';
+  rh?: number;
+  fc?: string;
+}
+/** [kind, heightDm, ringDm, name?, attrs?] (attrs may follow directly when there is no name) */
+export type RawBuilding = [number, number, number[], (string | BuildingAttrs)?, BuildingAttrs?];
+/** [classCode, flags (1 bridge, 2 one-way), widthDm, coords (xz pairs, or xyz triples when bridge), name?] */
 export type RawRoad = [number, number, number, number[], string?];
 /** [levelDm, rings (outer + holes, xz pairs)] */
 export type RawWater = [number, number[][]];
@@ -58,9 +71,16 @@ export interface RawChunk {
   h: number[];
   ln: number;
   lc: number[];
+  /**
+   * Tree cover from ESA WorldCover (scripts/pipeline/wc_chunks.py), optional: tcN x tcN cells
+   * row-major from the chunk's north edge; '0'..'9' = cover 0..90 %+, 'a'..'j' = mangrove.
+   */
+  tc?: string;
   b: RawBuilding[];
   r: RawRoad[];
   w: RawWater[];
+  /** Roundabout islands [xDm, zDm, radiusDm] (detected from road geometry), optional. */
+  ri?: [number, number, number][];
 }
 
 export interface LandmarkData {

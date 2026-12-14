@@ -1,7 +1,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2, mulberry32 } from './Random';
 import { sampleGrid } from './HeightField';
-import { BuildingKind, LandClass, RoadClass, decodeHeights, type ChunkLOD, type RawChunk } from './ChunkTypes';
+import { BuildingKind, LandClass, RoadClass, decodeHeights, type ChunkLOD, type BuildingAttrs, type RawBuilding, type RawChunk } from './ChunkTypes';
 
 /**
  * Turns one raw chunk (pipeline JSON) into GPU-ready typed arrays and collision data.
@@ -26,6 +26,8 @@ export interface BuildOptions {
   vegetation: number;
   /** Building ids (as "osm way id") to skip are handled by the pipeline; nothing here. */
   streetLamps: boolean;
+  /** Raised pavements with kerbs along town streets (default true). */
+  pavements?: boolean;
 }
 
 export interface BuiltChunk {
@@ -194,6 +196,43 @@ const ROOFS_PITCHED = [0xa8432f, 0xb85a3a, 0x3f6f8f, 0x2f5f4f, 0x8a3a2a, 0x6a6a7
 const ROOFS_FLAT = [0x8c8a85, 0x9a978f, 0x7f7d78];
 const ROOFS_STILT = [0x7d8288, 0x9a6040, 0x4c6f88, 0x8a3a2a];
 
+/** Tree cover of the cell containing chunk-local (x, z), or null when the chunk has none. */
+export function treeCoverAt(tc: string | undefined, x: number, z: number, size: number): { cover: number; mangrove: boolean } | null {
+  if (!tc) return null;
+  const n = Math.round(Math.sqrt(tc.length));
+  if (n * n !== tc.length) return null;
+  const i = Math.min(n - 1, Math.max(0, Math.floor((x / size) * n)));
+  const j = Math.min(n - 1, Math.max(0, Math.floor((z / size) * n)));
+  const c = tc.charCodeAt(j * n + i);
+  if (c >= 97 && c <= 106) return { cover: (c - 97) / 9, mangrove: true };
+  if (c >= 48 && c <= 57) return { cover: (c - 48) / 9, mangrove: false };
+  return null;
+}
+
+/** Chance of a tree at one 11 m candidate spot from real tree cover; gardens keep a few palms. */
+export function treeProbability(t: { cover: number; mangrove: boolean }, cls: number): number {
+  const garden = cls === LandClass.residential || cls === LandClass.grass ? 0.04 : cls === LandClass.urban ? 0.012 : 0;
+  return Math.max(t.cover * (t.mangrove ? 0.6 : 0.52), garden);
+}
+
+function landClassTreeProbability(cls: number): number {
+  return cls === LandClass.forest
+    ? 0.5
+    : cls === LandClass.wetland
+      ? 0.25
+      : cls === LandClass.sand
+        ? 0.07
+        : cls === LandClass.grass
+          ? 0.06
+          : cls === LandClass.residential
+            ? 0.06
+            : cls === LandClass.farm
+              ? 0.05
+              : cls === LandClass.urban
+                ? 0.015
+                : 0;
+}
+
 export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
   const size = raw.size;
   const n = raw.hn;
@@ -305,6 +344,39 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
       left.push(k * tn);
       right.push(k * tn + tn - 1);
     }
+    // roundabout islands: raised grass discs with a kerb
+    for (const [ixd, izd, ird] of raw.ri ?? []) {
+      const ix = ixd / 10;
+      const iz = izd / 10;
+      const ir = ird / 10;
+      const segs = Math.max(12, Math.min(40, Math.round(ir * 1.5)));
+      const y = H(ix, iz) + 0.45;
+      g.cur = [1, 0, 0, 0];
+      const centre = g.v(ix, y + Math.min(0.6, ir * 0.04), iz, 0, 1, 0, 0, 0, 1, 1, 1);
+      const rim: number[] = [];
+      const foot: number[] = [];
+      for (let k = 0; k < segs; k++) {
+        const a = (k / segs) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const x = ix + ca * ir;
+        const z = iz + sa * ir;
+        rim.push(g.v(x, y, z, 0, 1, 0, 0, 0, 1, 1, 1));
+        foot.push(g.v(x, H(x, z) - 0.2, z, ca, 0, sa, 0, 0, 0.75, 0.75, 0.72));
+      }
+      // the kerb face needs its own top vertices (horizontal normal)
+      const kerbTop: number[] = [];
+      for (let k = 0; k < segs; k++) {
+        const a = (k / segs) * Math.PI * 2;
+        kerbTop.push(g.v(ix + Math.cos(a) * ir, y, iz + Math.sin(a) * ir, Math.cos(a), 0, Math.sin(a), 0, 0, 0.75, 0.75, 0.72));
+      }
+      for (let k = 0; k < segs; k++) {
+        const k2 = (k + 1) % segs;
+        g.tri(centre, rim[k2]!, rim[k]!);
+        g.tri(kerbTop[k]!, kerbTop[k2]!, foot[k2]!);
+        g.tri(kerbTop[k]!, foot[k2]!, foot[k]!);
+      }
+    }
     skirt(top);
     skirt(bottom);
     skirt(left);
@@ -383,7 +455,8 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
       top = base + height;
     }
     const pal = WALLS[kind] ?? WALLS[0]!;
-    const col = hex(pal[Math.floor(hash2(ring[0]!, ring[1]!) * pal.length)]!);
+    const at = buildingAttrs(b);
+    const col = at?.fc ? hexStr(at.fc) : hex(pal[Math.floor(hash2(ring[0]!, ring[1]!) * pal.length)]!);
     const target = kind === BuildingKind.industrial ? wallsPlain : walls;
     const bh = hash2(ring[0]! + 7, ring[1]! - 3);
     // style index + per-building seed (fractional part) for lit-window patterns
@@ -413,15 +486,40 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
       target.quad(a, bb, c, d);
       triangles += 2;
     }
-    // roof
-    const small = Math.abs(area) < 450;
-    const pitched = m === 4 && small && (kind === BuildingKind.residential || kind === BuildingKind.stilt || kind === BuildingKind.generic);
+    // roof: OSM roof:shape / roof:colour where mapped, else satellite-classified colour and a
+    // hip roof for house-sized, roughly rectangular footprints (most Brunei houses)
+    const obb = m === 4 ? { xs, zs, fill: 1 } : orientedBox(xs, zs, Math.abs(area));
+    const houseKind = kind === BuildingKind.residential || kind === BuildingKind.stilt || kind === BuildingKind.generic;
+    let shape: RoofShape = 'f';
+    if (at?.rs) shape = at.rs;
+    else if (houseKind && Math.abs(area) < 700 && obb.fill > 0.8) shape = 'h';
+    if (shape !== 'f' && obb.fill < 0.7) shape = 'f';
+    const pitched = shape !== 'f';
     const rpal = stilt ? ROOFS_STILT : pitched ? ROOFS_PITCHED : ROOFS_FLAT;
     const rh = hash2(ring[2]!, ring[3]!);
-    const rc = hex(rpal[Math.floor(rh * rpal.length)]!);
-    roofs.cur = [stilt ? ROOF_STYLE.rusty : pitched ? (rh > 0.45 ? ROOF_STYLE.metal : ROOF_STYLE.tile) : ROOF_STYLE.concrete];
+    const rc = at?.rc ? hexStr(at.rc) : hex(rpal[Math.floor(rh * rpal.length)]!);
+    roofs.cur = [
+      at?.rm === 't' ? ROOF_STYLE.tile : at?.rm === 'm' ? (stilt ? ROOF_STYLE.rusty : ROOF_STYLE.metal) : stilt ? ROOF_STYLE.rusty : pitched ? (rh > 0.45 ? ROOF_STYLE.metal : ROOF_STYLE.tile) : ROOF_STYLE.concrete,
+    ];
     if (pitched && lod < 2) {
-      triangles += hipRoof(roofs, xs, zs, top, rc);
+      if (m !== 4) {
+        // the roof follows the footprint's oriented box (eaves overhang notches); a ceiling
+        // closes the walls' top when seen from under the eaves
+        const flat = xs.map((x, k) => new Vector2(x, zs[k]!));
+        const tris = ShapeUtils.triangulateShape(flat, []);
+        const s0 = roofs.count;
+        for (let k = 0; k < m; k++) roofs.v(xs[k]!, top - 0.05, zs[k]!, 0, -1, 0, (ox + xs[k]!) / 4, (oz + zs[k]!) / 4, rc[0] * 0.5, rc[1] * 0.5, rc[2] * 0.5);
+        for (const t of tris) {
+          // face down (seen from below the eaves)
+          const [a, b, c] = [t[0]!, t[1]!, t[2]!];
+          const up = (zs[b]! - zs[a]!) * (xs[c]! - xs[a]!) - (xs[b]! - xs[a]!) * (zs[c]! - zs[a]!);
+          if (up > 0) roofs.tri(s0 + a, s0 + c, s0 + b);
+          else roofs.tri(s0 + a, s0 + b, s0 + c);
+        }
+        triangles += tris.length;
+      }
+      const rise = at?.rh ? at.rh / 10 : undefined;
+      triangles += pitchedRoof(roofs, target, obb.xs, obb.zs, top, rc, col, shape, rise);
     } else {
       const contour = xs.map((x, k) => new Vector2(x, zs[k]!));
       const tris = ShapeUtils.triangulateShape(contour, []);
@@ -468,7 +566,8 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
   meshes.roofs = roofs.build();
 
   // ---------------------------------------------------------------- roads
-  const major = new Geo(true, false);
+  // aux: road width (m) and one-way flag, for the procedural lane markings (patchRoad)
+  const major = new Geo(true, false, 2);
   const minor = new Geo(true, false);
   const paths = new Geo(true, false);
   const bridges = new Geo(true, false);
@@ -479,7 +578,8 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
   let nr = 0;
   for (const r of raw.r) {
     const code = r[0];
-    const isBridge = r[1] === 1;
+    const isBridge = (r[1] & 1) === 1;
+    const oneway = (r[1] & 2) === 2;
     const width = r[2] / 10;
     const coords = r[3];
     if (lod === 2 && code > RoadClass.tertiary) continue;
@@ -511,7 +611,16 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
     if (pts.length < 6) continue;
     const footBridge = isBridge && code >= RoadClass.pedestrian;
     const target = footBridge ? wood : code <= RoadClass.tertiary ? major : code <= RoadClass.track ? minor : paths;
+    major.cur = [width, oneway ? 1 : 0];
     triangles += ribbon(target, pts, width, code <= RoadClass.tertiary ? width : 6);
+    // raised pavements with kerbs along town streets (not at the ends: those are junctions)
+    if (lod === 0 && opt.pavements !== false && !isBridge && code >= RoadClass.secondary && code <= RoadClass.residential && !oneway) {
+      const mid = Math.floor(pts.length / 6) * 3;
+      const li = Math.min(raw.ln - 1, Math.max(0, Math.round((pts[mid]! / size) * (raw.ln - 1))));
+      const lj = Math.min(raw.ln - 1, Math.max(0, Math.round((pts[mid + 2]! / size) * (raw.ln - 1))));
+      const lcl = raw.lc[lj * raw.ln + li];
+      if (lcl === LandClass.urban || lcl === LandClass.residential) triangles += pavements(paths, pts, width, H);
+    }
     nr++;
     for (let k = 0; k < pts.length; k += 3) mark(pts[k]!, pts[k + 2]!, width / 2 + 1);
     if (isBridge) {
@@ -610,6 +719,8 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
   meshes.water = waterGeo.build();
 
   // ---------------------------------------------------------------- vegetation
+  // Where the chunk carries WorldCover tree cover, trees follow the real forest edges,
+  // clearings and mangroves; older data falls back to the land-cover class.
   const palms: number[] = [];
   const broad: number[] = [];
   if (lod < 2 && opt.vegetation > 0) {
@@ -625,31 +736,23 @@ export function buildChunk(raw: RawChunk, opt: BuildOptions): BuiltChunk {
         const li = Math.min(ln - 1, Math.round(x / lstep));
         const lj = Math.min(ln - 1, Math.round(z / lstep));
         const cls = raw.lc[lj * ln + li] ?? LandClass.grass;
-        const p =
-          cls === LandClass.forest
-            ? 0.5
-            : cls === LandClass.wetland
-              ? 0.25
-              : cls === LandClass.sand
-                ? 0.07
-                : cls === LandClass.grass
-                  ? 0.06
-                  : cls === LandClass.residential
-                    ? 0.06
-                    : cls === LandClass.farm
-                      ? 0.05
-                      : cls === LandClass.urban
-                        ? 0.015
-                        : 0;
+        const tree = treeCoverAt(raw.tc, x, z, size);
+        const p = tree ? treeProbability(tree, cls) : landClassTreeProbability(cls);
         const roll = rnd();
         if (roll > p * opt.vegetation * lodMul) continue;
         if (occ[Math.floor(z / OCC) * occN + Math.floor(x / OCC)]) continue;
-        const y = H(x, z);
-        if (y < 0.4) continue;
-        if (waterLevelAt(x, z) > y - 0.3) continue;
-        const s = 0.75 + rnd() * 0.6;
+        let y = H(x, z);
+        const mangrove = tree?.mangrove === true;
+        if (mangrove) {
+          // mangroves stand in the tidal shallows
+          if (y < -1.5) continue;
+          y = Math.max(y, -0.2);
+        } else if (y < 0.4) continue;
+        if (!mangrove && waterLevelAt(x, z) > y - 0.3) continue;
+        const s = mangrove ? 0.5 + rnd() * 0.3 : 0.75 + rnd() * 0.6;
         const rot = rnd() * Math.PI * 2;
-        const isPalm = cls !== LandClass.forest && cls !== LandClass.wetland ? true : rnd() < 0.08;
+        const forestLike = mangrove || cls === LandClass.forest || cls === LandClass.wetland || (tree !== null && tree.cover >= 0.6);
+        const isPalm = forestLike ? !mangrove && rnd() < 0.08 : rnd() < 0.7;
         (isPalm ? palms : broad).push(x, y, z, s, rot);
       }
     }
@@ -728,6 +831,77 @@ function ribbon(g: Geo, pts: number[], width: number, vScale: number): number {
   return tris;
 }
 
+/** Quad a-b-c-d wound so its front face points along (ex, ey, ez). */
+function faceQuad(g: Geo, a: number, b: number, c: number, d: number, ex: number, ey: number, ez: number): void {
+  const P = g.p;
+  const ux = P[b * 3]! - P[a * 3]!;
+  const uy = P[b * 3 + 1]! - P[a * 3 + 1]!;
+  const uz = P[b * 3 + 2]! - P[a * 3 + 2]!;
+  const vx = P[c * 3]! - P[a * 3]!;
+  const vy = P[c * 3 + 1]! - P[a * 3 + 1]!;
+  const vz = P[c * 3 + 2]! - P[a * 3 + 2]!;
+  const dot = (uy * vz - uz * vy) * ex + (uz * vx - ux * vz) * ey + (ux * vy - uy * vx) * ez;
+  if (dot >= 0) g.quad(a, b, c, d);
+  else g.quad(a, d, c, b);
+}
+
+/**
+ * Pavements both sides of a street: kerb face, 1.8 m paved strip 0.15 m above the road,
+ * stopping 9 m short of each end so junctions stay open. Returns triangle count.
+ */
+function pavements(g: Geo, pts: number[], width: number, H: (x: number, z: number) => number): number {
+  const count = pts.length / 3;
+  let total = 0;
+  for (let k = 1; k < count; k++) total += Math.hypot(pts[k * 3]! - pts[(k - 1) * 3]!, pts[k * 3 + 2]! - pts[(k - 1) * 3 + 2]!);
+  if (total < 30) return 0;
+  const hw = width / 2;
+  const pw = 1.8;
+  let tris = 0;
+  for (const side of [1, -1]) {
+    let prev: number[] | null = null;
+    let along = 0;
+    for (let k = 0; k < count; k++) {
+      if (k > 0) along += Math.hypot(pts[k * 3]! - pts[(k - 1) * 3]!, pts[k * 3 + 2]! - pts[(k - 1) * 3 + 2]!);
+      if (along < 9 || along > total - 9) {
+        prev = null;
+        continue;
+      }
+      const x = pts[k * 3]!;
+      const y = pts[k * 3 + 1]!;
+      const z = pts[k * 3 + 2]!;
+      const kp = Math.max(0, k - 1);
+      const kn = Math.min(count - 1, k + 1);
+      let tx = pts[kn * 3]! - pts[kp * 3]!;
+      let tz = pts[kn * 3 + 2]! - pts[kp * 3 + 2]!;
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl;
+      tz /= tl;
+      const nx = tz * side;
+      const nz = -tx * side;
+      const ix = x + nx * hw;
+      const iz = z + nz * hw;
+      const ox2 = x + nx * (hw + pw);
+      const oz2 = z + nz * (hw + pw);
+      const top = y + 0.15;
+      const v = along / 4;
+      const cur = [
+        g.v(ix, y - 0.05, iz, -nx, 0, -nz, 0, v), // kerb foot
+        g.v(ix, top, iz, -nx, 0, -nz, 0.05, v), // kerb top (face)
+        g.v(ix, top, iz, 0, 1, 0, 0, v), // pavement inner
+        g.v(ox2, Math.max(top - 0.05, H(ox2, oz2) + 0.12), oz2, 0, 1, 0, pw / 4, v), // pavement outer
+      ];
+      if (prev) {
+        // front faces: pavement up, kerb towards the road
+        faceQuad(g, prev[0]!, cur[0]!, cur[1]!, prev[1]!, -nx, 0, -nz);
+        faceQuad(g, prev[2]!, cur[2]!, cur[3]!, prev[3]!, 0, 1, 0);
+        tris += 4;
+      }
+      prev = cur;
+    }
+  }
+  return tris;
+}
+
 function bridgeSides(g: Geo, pts: number[], width: number, h: number, thin: boolean): number {
   const count = pts.length / 3;
   const hw = width / 2;
@@ -791,8 +965,70 @@ function addPost(g: Geo, x: number, y0: number, y1: number, z: number, r: number
   }
 }
 
-/** Hip roof for a 4-vertex footprint. Returns triangle count. */
-function hipRoof(g: Geo, xs: number[], zs: number[], top: number, c: [number, number, number]): number {
+type RoofShape = 'h' | 'g' | 's' | 'p' | 'f';
+
+/** Attributes object of a raw building (index 3 when unnamed, else 4). */
+export function buildingAttrs(b: RawBuilding): BuildingAttrs | null {
+  const a = typeof b[3] === 'object' ? b[3] : b[4];
+  return a && typeof a === 'object' ? a : null;
+}
+
+function hexStr(s: string): [number, number, number] {
+  const v = parseInt(s.replace('#', ''), 16);
+  return Number.isFinite(v) ? hex(v) : [0.6, 0.6, 0.6];
+}
+
+/**
+ * Minimum-area oriented rectangle of a footprint (edges of the convex hull as candidate axes).
+ * `fill` = footprint area / box area: close to 1 for rectangular buildings.
+ */
+export function orientedBox(xs: number[], zs: number[], area: number): { xs: number[]; zs: number[]; fill: number } {
+  const n = xs.length;
+  let best = { a: Infinity, ux: 1, uz: 0, min0: 0, max0: 0, min1: 0, max1: 0 };
+  for (let k = 0; k < n; k++) {
+    const k2 = (k + 1) % n;
+    const ex = xs[k2]! - xs[k]!;
+    const ez = zs[k2]! - zs[k]!;
+    const l = Math.hypot(ex, ez);
+    if (l < 0.5) continue;
+    const ux = ex / l;
+    const uz = ez / l;
+    let min0 = Infinity;
+    let max0 = -Infinity;
+    let min1 = Infinity;
+    let max1 = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const p0 = xs[i]! * ux + zs[i]! * uz;
+      const p1 = -xs[i]! * uz + zs[i]! * ux;
+      min0 = Math.min(min0, p0);
+      max0 = Math.max(max0, p0);
+      min1 = Math.min(min1, p1);
+      max1 = Math.max(max1, p1);
+    }
+    const a = (max0 - min0) * (max1 - min1);
+    if (a < best.a) best = { a, ux, uz, min0, max0, min1, max1 };
+  }
+  const { ux, uz } = best;
+  const pt = (p0: number, p1: number): [number, number] => [p0 * ux - p1 * uz, p0 * uz + p1 * ux];
+  const c = [pt(best.min0, best.min1), pt(best.max0, best.min1), pt(best.max0, best.max1), pt(best.min0, best.max1)];
+  return { xs: c.map((q) => q[0]), zs: c.map((q) => q[1]), fill: best.a > 0 && Number.isFinite(best.a) ? area / best.a : 0 };
+}
+
+/**
+ * Pitched roof over a 4-corner footprint: h hipped, g gabled (gable ends in the wall colour),
+ * p pyramidal, s skillion (mono-pitch). Returns triangle count.
+ */
+function pitchedRoof(
+  g: Geo,
+  wallGeo: Geo,
+  xs: number[],
+  zs: number[],
+  top: number,
+  c: [number, number, number],
+  wc: [number, number, number],
+  shape: RoofShape,
+  riseIn?: number,
+): number {
   // Find the longer pair of opposite edges.
   const e0 = Math.hypot(xs[1]! - xs[0]!, zs[1]! - zs[0]!);
   const e1 = Math.hypot(xs[2]! - xs[1]!, zs[2]! - zs[1]!);
@@ -804,8 +1040,8 @@ function hipRoof(g: Geo, xs: number[], zs: number[], top: number, c: [number, nu
   const [dx, dz] = p(3);
   const long = Math.max(e0, e1);
   const short = Math.min(e0, e1);
-  const rise = Math.min(3.5, short * 0.38);
-  const inset = Math.min(short / 2, long / 2 - 0.01);
+  const rise = Math.max(0.4, Math.min(riseIn ?? Math.min(3.5, short * (shape === 's' ? 0.2 : 0.38)), 12));
+  const inset = shape === 'g' || shape === 's' ? 0 : shape === 'p' ? long / 2 : Math.min(short / 2, long / 2 - 0.01);
   // ridge endpoints: midpoints of short edges (d-a and b-c), pulled inwards
   const m1x = (dx + ax) / 2;
   const m1z = (dz + az) / 2;
@@ -856,12 +1092,42 @@ function hipRoof(g: Geo, xs: number[], zs: number[], top: number, c: [number, nu
     if (flip) g.tri(i0, i2, i1);
     else g.tri(i0, i1, i2);
   };
+  const wall = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): void => {
+    // vertical gable / skillion side: horizontal outward normal, wall material
+    let nx = z1 - z0;
+    let nz = -(x1 - x0);
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l;
+    nz /= l;
+    const along = (x: number, z: number): number => (-nz * x + nx * z) / 3;
+    const i0 = wallGeo.v(x0, y0, z0, nx, 0, nz, along(x0, z0), y0 / 3.2, wc[0], wc[1], wc[2]);
+    const i1 = wallGeo.v(x1, y1, z1, nx, 0, nz, along(x1, z1), y1 / 3.2, wc[0], wc[1], wc[2]);
+    const i2 = wallGeo.v(x2, y2, z2, nx, 0, nz, along(x2, z2), y2 / 3.2, wc[0], wc[1], wc[2]);
+    wallGeo.tri(i0, i1, i2);
+    wallGeo.tri(i0, i2, i1);
+  };
+  if (shape === 's') {
+    // low eave along a-b, high along c-d
+    const hy = top + rise;
+    tri(ax, top, az, bx, top, bz, cx, hy, cz);
+    tri(ax, top, az, cx, hy, cz, dx, hy, dz);
+    wall(bx, top, bz, cx, top, cz, cx, hy, cz);
+    wall(dx, top, dz, ax, top, az, dx, hy, dz);
+    wall(cx, top, cz, dx, top, dz, dx, hy, dz);
+    wall(cx, top, cz, dx, hy, dz, cx, hy, cz);
+    return 4;
+  }
   // long side a-b with ridge r1-r2
   tri(ax, top, az, bx, top, bz, r2x, ry, r2z);
   tri(ax, top, az, r2x, ry, r2z, r1x, ry, r1z);
   // long side c-d
   tri(cx, top, cz, dx, top, dz, r1x, ry, r1z);
   tri(cx, top, cz, r1x, ry, r1z, r2x, ry, r2z);
+  if (shape === 'g') {
+    wall(dx, top, dz, ax, top, az, r1x, ry, r1z);
+    wall(bx, top, bz, cx, top, cz, r2x, ry, r2z);
+    return 4;
+  }
   // hips
   tri(dx, top, dz, ax, top, az, r1x, ry, r1z);
   tri(bx, top, bz, cx, top, cz, r2x, ry, r2z);
