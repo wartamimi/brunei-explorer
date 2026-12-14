@@ -44,59 +44,21 @@ export function createPalmGeometry(): THREE.BufferGeometry {
   return g;
 }
 
-/**
- * Lumpy canopy blob: subdivided icosahedron with deterministic per-vertex displacement
- * (keyed on position so shared corners stay welded) and a light-top / dark-underside
- * colour gradient that fakes self-shadowing inside the crown.
- */
-function canopy(radius: number, x: number, y: number, z: number, sy: number, top: number, bottom: number, seed: number, detail: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(radius, detail);
-  const pos = g.getAttribute('position');
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const h = Math.sin(v.x * 12.9898 + v.y * 78.233 + v.z * 37.719 + seed) * 43758.5453;
-    const k = 0.82 + (h - Math.floor(h)) * 0.32;
-    v.multiplyScalar(k);
-    v.y *= sy;
-    pos.setXYZ(i, v.x + x, v.y + y, v.z + z);
-  }
-  const ct = new THREE.Color(top);
-  const cb = new THREE.Color(bottom);
-  const c = new THREE.Color();
-  const arr = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const t = THREE.MathUtils.clamp((pos.getY(i) - (y - radius * sy)) / (2 * radius * sy), 0, 1);
-    c.copy(cb).lerp(ct, t * t);
-    arr[i * 3] = c.r;
-    arr[i * 3 + 1] = c.g;
-    arr[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  g.deleteAttribute('uv');
-  // Spherical normals: soft, rounded shading instead of faceted blobs.
-  const nrm = g.getAttribute('normal');
-  for (let i = 0; i < pos.count; i++) {
-    v.set(pos.getX(i) - x, (pos.getY(i) - y) / sy, pos.getZ(i) - z).normalize();
-    nrm.setXYZ(i, v.x, v.y, v.z);
-  }
-  return g;
-}
-
-/** `detail` 0 = 20 faces per canopy blob (low/medium), 1 = 80 (high). */
-export function createBroadleafGeometry(detail = 0): THREE.BufferGeometry {
+export function createBroadleafGeometry(): THREE.BufferGeometry {
   const trunk = new THREE.CylinderGeometry(0.22, 0.38, 6, 6, 1);
   trunk.translate(0, 3, 0);
-  const parts = [
-    colorize(strip(trunk), 0x5e4a36),
-    canopy(3.4, 0, 7.2, 0, 0.72, 0x4f8a36, 0x1f3d18, 1, detail),
-    canopy(2.4, 1.5, 8.7, 0.6, 0.85, 0x5a9440, 0x24451b, 2, detail),
-    canopy(2.3, -1.5, 8.2, -0.9, 0.85, 0x4a8233, 0x203f19, 3, detail),
-    ...(detail > 0 ? [canopy(1.9, 0.2, 9.6, -1.4, 0.9, 0x5f9a45, 0x2a4c1e, 4, detail)] : []),
-  ];
+  const c1 = new THREE.IcosahedronGeometry(3.4, 0);
+  c1.scale(1.2, 0.75, 1.2);
+  c1.translate(0, 7.2, 0);
+  const c2 = new THREE.IcosahedronGeometry(2.4, 0);
+  c2.translate(1.4, 8.6, 0.6);
+  const c3 = new THREE.IcosahedronGeometry(2.2, 0);
+  c3.translate(-1.5, 8.1, -0.8);
+  const parts = [colorize(strip(trunk), 0x5e4a36), colorize(strip(c1), 0x2f5e26), colorize(strip(c2), 0x3a6c2c), colorize(strip(c3), 0x335f27)];
   const nonIndexed = parts.map((p) => (p.index ? p.toNonIndexed() : p));
   const g = mergeGeometries(nonIndexed, false)!;
-  for (const p of new Set([...parts, ...nonIndexed])) p.dispose();
+  for (const p of [...parts, ...nonIndexed]) p.dispose();
+  g.computeVertexNormals();
   g.computeBoundingSphere();
   return g;
 }

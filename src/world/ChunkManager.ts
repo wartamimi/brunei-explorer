@@ -371,7 +371,6 @@ export class ChunkManager {
       geo.setAttribute('normal', new THREE.BufferAttribute(buf.normal, 3));
       if (buf.uv) geo.setAttribute('uv', new THREE.BufferAttribute(buf.uv, 2));
       if (buf.color) geo.setAttribute('color', new THREE.BufferAttribute(buf.color, 3));
-      if (buf.aux) geo.setAttribute('aux', new THREE.BufferAttribute(buf.aux, buf.auxSize ?? 1));
       geo.setIndex(new THREE.BufferAttribute(buf.index, 1));
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, this.materials.byGroup[key]);

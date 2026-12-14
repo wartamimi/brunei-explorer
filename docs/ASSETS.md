@@ -3,7 +3,7 @@
 Every asset or dataset that ships must be listed here **and** in `public/assets/manifest.json`
 (machine-readable) with source, licence and date.
 
-## Current assets (v0.6.1)
+## Current assets (v0.6.0)
 
 No external image, model or sound files are used. Visuals and audio are generated in code;
 the only external inputs are the open geographic datasets listed under "Geographic data".
@@ -11,15 +11,14 @@ the only external inputs are the open geographic datasets listed under "Geograph
 | Item | Where | Type | Licence |
 | --- | --- | --- | --- |
 | Player character | `src/player/Player.ts` | Procedural primitives (placeholder) | Project original |
-| Test-sandbox textures (grass, asphalt, paving, facade, roof, wood) | `src/world/ProceduralTextures.ts` | Canvas-generated (placeholder) | Project original |
+| Grass, asphalt, paving, facade, roof, wood textures | `src/world/ProceduralTextures.ts` | Canvas-generated (placeholder) | Project original |
 | Palm trees | `src/world/TestEnvironment.ts` | Procedural instanced mesh (placeholder) | Project original |
-| Broadleaf trees (lumpy multi-blob crowns, wind sway in shader), street lamps | `src/world/VegetationModels.ts`, `src/world/WorldShaders.ts` | Procedural instanced mesh (placeholder) | Project original |
+| Broadleaf trees, street lamps | `src/world/VegetationModels.ts` | Procedural instanced mesh (placeholder) | Project original |
 | Landmark models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia) | `src/world/LandmarkModels.ts` | Procedural approximation on verified OSM footprint (placeholder for authored models) | Project original |
 | Pedestrians | `src/npc/NPCManager.ts` | Instanced primitives (placeholder) | Project original |
-| World textures: 5 ground layers (grass, forest floor, sand, urban ground, rock), 7 facade styles (plaster, shophouse, glass curtain wall, apartment, timber stilt house, metal cladding, civic arches), 4 roof types (corrugated metal, clay tile, concrete, rusty zinc), asphalt, paving, concrete, boardwalk, water ripples, cloud noise | `src/world/TextureSynth.ts` (pixels), `src/world/WorldTextures.ts` (GPU) | Synthesised in code at start-up (tileable fBm noise) | Project original |
-| World shading: terrain splatting, facade styles + lit windows, roofs, water, wet surfaces, tree wind | `src/world/WorldShaders.ts` | three.js material shader patches | Project original |
+| Facade, window glow, concrete, asphalt, ground detail, water normal textures | `src/world/ProceduralTextures.ts` | Canvas-generated | Project original |
 | Ambient audio (rain, wind, insects) | `src/environment/AudioEnvironment.ts` | WebAudio synthesis | Project original |
-| Sky (gradient, sun, procedural clouds) + environment reflections | `src/environment/SkyDome.ts`, `LightingManager.ts` (three.js `PMREMGenerator`) | Shader | Project original / MIT (three.js) |
+| Sky | three.js `Sky` example (Preetham model) | Shader | MIT (three.js) |
 | App icon | `public/icons/icon.svg` | Vector | Project original |
 
 ## Placeholder replacement procedures
@@ -36,11 +35,8 @@ the only external inputs are the open geographic datasets listed under "Geograph
 5. Add a row to the table above.
 
 ### Textures
-The world textures are synthesised (TextureSynth), so no image licences apply. To use
-photographic CC0 textures instead (e.g. ambientCG, Poly Haven), keep the same layer order and
-tile sizes (ground 8 m, facade 1 bay x 2 floors with the alpha material mask, roof 4 m), ship
-them as KTX2 (Basis) and record them here with URL + licence. Those hosts were not reachable
-from the build container when v0.6.1 was made.
+Replace canvas textures with KTX2 (Basis) textures from CC0 sources (e.g. ambientCG,
+Poly Haven), recorded here with URL + licence.
 
 ## Geographic data (v0.6.0)
 Full details, processing and verification status: [WORLD_DATA.md](WORLD_DATA.md).

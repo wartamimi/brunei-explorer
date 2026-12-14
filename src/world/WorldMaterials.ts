@@ -1,13 +1,21 @@
 import * as THREE from 'three';
 import type { QualitySettings } from '../performance/QualityManager';
 import type { MeshGroup } from './ChunkBuilder';
-import { createWorldTextures, type WorldTextureSet } from './WorldTextures';
-import { createWorldUniforms, patchFacade, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type WorldUniforms } from './WorldShaders';
+import {
+  asphaltTexture,
+  concreteTexture,
+  groundDetailTexture,
+  neutralFacadeTexture,
+  pavingTexture,
+  plainAsphaltTexture,
+  waterNormalTexture,
+  windowGlowTexture,
+  woodTexture,
+} from './ProceduralTextures';
 
 /**
  * Shared materials for every streamed chunk (one material per mesh group keeps draw calls
- * and shader programs low). Textures are synthesised at start-up (TextureSynth): no
- * third-party image assets.
+ * and shader programs low). Textures are procedural: no third-party image assets.
  */
 export class WorldMaterials {
   readonly byGroup: Record<MeshGroup, THREE.Material>;
@@ -15,109 +23,80 @@ export class WorldMaterials {
   readonly lampPost: THREE.MeshStandardMaterial;
   readonly lampHead: THREE.MeshStandardMaterial;
   readonly ocean: THREE.MeshStandardMaterial;
-  readonly uniforms: WorldUniforms;
-  readonly textures: WorldTextureSet;
+  private readonly water: THREE.MeshStandardMaterial;
+  private readonly walls: THREE.MeshStandardMaterial;
+  private readonly waterNormal: THREE.Texture;
   private readonly disposables: { dispose(): void }[] = [];
   private night = 0;
-  private rainTarget = 0;
-  private windTarget = 0.3;
-  private lastTime = 0;
 
   constructor(q: QualitySettings) {
-    const detail = q.level === 'high' ? 2 : q.level === 'medium' ? 1 : 0;
-    const t = createWorldTextures(detail, q.anisotropy);
-    this.textures = t;
-    const u = createWorldUniforms();
-    this.uniforms = u;
+    const a = q.anisotropy;
+    const tex = <T extends THREE.Texture>(t: T): T => {
+      this.disposables.push(t);
+      return t;
+    };
+    const facade = tex(neutralFacadeTexture(128, a));
+    const glow = tex(windowGlowTexture(256));
+    glow.repeat.set(1 / 8, 1 / 8);
+    const plain = tex(concreteTexture(128, a, '#e6e3dc', 63));
+    const ground = tex(groundDetailTexture(256, a));
+    const major = tex(asphaltTexture(256, a));
+    const minor = tex(plainAsphaltTexture(128, a));
+    const paving = tex(pavingTexture(128, a));
+    const concrete = tex(concreteTexture(128, a, '#b9b6ae', 67));
+    const wood = tex(woodTexture(128, a));
+    this.waterNormal = tex(waterNormalTexture(128));
+    this.waterNormal.repeat.set(0.05, 0.05);
 
     const std = (p: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
       const m = new THREE.MeshStandardMaterial(p);
       this.disposables.push(m);
       return m;
     };
-    const decal = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
-
-    const terrain = std({ vertexColors: true, roughness: 0.95 });
-    patchTerrain(terrain, u, t.ground, t.noise, detail > 0);
-    const walls = std({ vertexColors: true, roughness: 0.88, emissive: 0x000000 });
-    patchFacade(walls, u, t.facades, detail === 0);
-    const roofs = std({ vertexColors: true, roughness: 0.8 });
-    patchRoof(roofs, u, t.roofs);
-    const water = std({ color: 0x2e4a40, roughness: 0.06, metalness: 0.0 });
-    patchWater(water, 'river', u, t.waterNormal, 1, detail === 0);
-    this.ocean = std({ color: 0x1d4656, roughness: 0.07, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
-    patchWater(this.ocean, 'ocean', u, t.waterNormal, 0.6, detail === 0);
-    const roadsMajor = std({ map: t.asphaltMajor, roughness: 0.88, ...decal });
-    patchWet(roadsMajor, 'major', u);
-    const roadsMinor = std({ map: t.asphaltMinor, roughness: 0.9, ...decal });
-    patchWet(roadsMinor, 'minor', u);
-    const paths = std({ map: t.paving, roughness: 0.85, ...decal });
-    patchWet(paths, 'paths', u);
-    const bridges = std({ map: t.concrete, roughness: 0.85, side: THREE.DoubleSide });
-    patchWet(bridges, 'bridges', u, 0.6);
-    const wood = std({ map: t.wood, roughness: 0.9, side: THREE.DoubleSide });
-    patchWet(wood, 'wood', u, 0.5);
-
+    this.walls = std({ vertexColors: true, map: facade, roughness: 0.85, emissive: 0xffffff, emissiveMap: glow, emissiveIntensity: 0 });
+    this.water = std({ color: 0x3b5d55, roughness: 0.12, metalness: 0.05, normalMap: this.waterNormal, normalScale: new THREE.Vector2(0.35, 0.35) });
+    this.ocean = std({
+      color: 0x2c5a68,
+      roughness: 0.14,
+      metalness: 0.05,
+      normalMap: this.waterNormal,
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 8,
+    });
     this.byGroup = {
-      terrain,
-      walls,
-      wallsPlain: walls,
-      roofs,
-      roadsMajor,
-      roadsMinor,
-      paths,
-      bridges,
-      wood,
-      water,
+      terrain: std({ vertexColors: true, map: ground, roughness: 0.96 }),
+      walls: this.walls,
+      wallsPlain: std({ vertexColors: true, map: plain, roughness: 0.9 }),
+      roofs: std({ vertexColors: true, roughness: 0.78, flatShading: false }),
+      roadsMajor: std({ map: major, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      roadsMinor: std({ map: minor, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      paths: std({ map: paving, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+      bridges: std({ map: concrete, roughness: 0.85, side: THREE.DoubleSide }),
+      wood: std({ map: wood, roughness: 0.9, side: THREE.DoubleSide }),
+      water: this.water,
     };
-    this.tree = std({ vertexColors: true, roughness: 0.82, side: THREE.DoubleSide });
-    patchTree(this.tree, u);
+    this.tree = std({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     this.lampPost = std({ color: 0x5a5f66, roughness: 0.5, metalness: 0.6 });
     this.lampHead = std({ color: 0xf6efd8, emissive: 0xffd58a, emissiveIntensity: 0.1 });
   }
 
   /** 0 = day, 1 = night. Drives lit windows and street lamps. */
   setNight(f: number): void {
-    this.uniforms.uNight.value = f;
     if (Math.abs(f - this.night) < 0.005) return;
     this.night = f;
+    this.walls.emissiveIntensity = f * 0.9;
     this.lampHead.emissiveIntensity = 0.1 + f * 3.0;
   }
 
-  /** Weather inputs: rain 0..1 wets surfaces (gradually), cloud 0..1 adds wind. */
-  setWeather(rain: number, cloud: number): void {
-    this.rainTarget = rain;
-    this.windTarget = 0.25 + cloud * 0.4 + rain * 0.35;
-  }
-
-  /** Sky colours for the analytic reflections used when there is no environment map. */
-  setSky(horizon: THREE.Color, zenith: THREE.Color): void {
-    this.uniforms.uSkyH.value.copy(horizon);
-    this.uniforms.uSkyZ.value.copy(zenith);
-  }
-
-  /** Animate water, wind and wetness. `time` in seconds. */
+  /** Animate water ripples. */
   update(time: number): void {
-    const dt = Math.min(0.25, Math.max(0, time - this.lastTime));
-    this.lastTime = time;
-    const u = this.uniforms;
-    u.uTime.value = time;
-    // Surfaces get wet within ~20 s of rain and dry over a couple of minutes.
-    const diff = this.rainTarget - u.uWet.value;
-    const rate = diff > 0 ? 0.05 : 0.008;
-    u.uWet.value += Math.sign(diff) * Math.min(Math.abs(diff), rate * dt);
-    u.uWind.value += (this.windTarget - u.uWind.value) * Math.min(1, dt * 0.3);
-  }
-
-  /** Jump wetness straight to the current rain (time skips, photo mode, tests). */
-  settleWeather(): void {
-    this.uniforms.uWet.value = this.rainTarget;
-    this.uniforms.uWind.value = this.windTarget;
+    this.waterNormal.offset.set(time * 0.004, time * 0.0025);
   }
 
   dispose(): void {
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;
-    this.textures.dispose();
   }
 }

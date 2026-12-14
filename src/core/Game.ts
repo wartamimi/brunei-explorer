@@ -826,8 +826,6 @@ export class Game {
         fogDensity: baseFog * (1 + we.rain * 2.2 + we.cloud * 0.4) * (1 + sun.night * 0.3),
       });
       w?.materials.setNight(sun.night);
-      w?.materials.setWeather(we.rain, we.cloud);
-      w?.materials.setSky(sm.lighting.fogColor, sm.lighting.zenithColor);
       this.envTimer -= dt;
       if (this.envTimer <= 0) {
         this.envTimer = 0.5;
@@ -845,7 +843,6 @@ export class Game {
       this.miniMap.update(dt, ps.x, ps.z, ps.facing, this.landmarkMarkers(), d ? { x: d.x, z: d.z } : null);
     }
 
-    sm.lighting.update(dt);
     sm.lighting.follow(this.player.object.position, sm.camera);
     r.render(sm.scene, sm.camera);
     this.input.endFrame();

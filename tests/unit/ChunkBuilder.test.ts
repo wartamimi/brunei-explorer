@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BuildingKind } from '../../src/world/ChunkTypes';
-import { buildChunk, facadeStyle } from '../../src/world/ChunkBuilder';
+import { buildChunk } from '../../src/world/ChunkBuilder';
 import { sampleGrid } from '../../src/world/HeightField';
 import { decodeHeights, type RawChunk } from '../../src/world/ChunkTypes';
 
@@ -24,17 +23,7 @@ describe('ChunkBuilder', () => {
       expect(g.normal.length).toBe(g.position.length);
       for (const i of g.index) expect(i).toBeLessThan(vc);
       for (const v of g.position) expect(Number.isFinite(v)).toBe(true);
-      if (g.aux) expect(g.aux.length).toBe(vc * (g.auxSize ?? 1));
     }
-    // splat weights per terrain vertex; facade style + seed per wall vertex; style per roof vertex
-    expect(c.meshes.terrain!.auxSize).toBe(4);
-    expect(c.meshes.walls!.auxSize).toBe(1);
-    expect(c.meshes.roofs!.auxSize).toBe(1);
-    expect(c.meshes.roofs!.uv).toBeDefined();
-    const styles = new Set(Array.from(c.meshes.walls!.aux!, (a) => Math.floor(a)));
-    for (const s of styles) expect(s).toBeGreaterThanOrEqual(0);
-    for (const s of styles) expect(s).toBeLessThan(7);
-    expect(styles.size).toBeGreaterThan(2);
     console.log('spawn chunk', c.stats, `${ms.toFixed(0)} ms`);
   });
 
@@ -104,14 +93,5 @@ describe('ChunkBuilder winding', () => {
         expect(bad, `${id} ${key}: ${bad}/${total} back-facing`).toBeLessThanOrEqual(allowed);
       }
     }
-  });
-
-  it('picks plausible facade styles per building kind', () => {
-    expect(facadeStyle(BuildingKind.stilt, 4, 0.5)).toBe(4); // timber
-    expect(facadeStyle(BuildingKind.industrial, 8, 0.5)).toBe(5); // metal cladding
-    expect(facadeStyle(BuildingKind.religious, 10, 0.1)).toBe(6); // civic / arched
-    expect(facadeStyle(BuildingKind.residential, 6, 0.9)).toBe(0); // plaster house
-    expect(facadeStyle(BuildingKind.residential, 30, 0.9)).toBe(3); // apartment block
-    expect([2, 3]).toContain(facadeStyle(BuildingKind.commercial, 40, 0.1));
   });
 });

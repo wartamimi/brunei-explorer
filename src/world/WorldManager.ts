@@ -95,7 +95,7 @@ export class WorldManager implements ChunkSink {
     this.collision.waterLevel = this.waterLevelAt;
     this.materials = new WorldMaterials(this.quality);
     const palm = createPalmGeometry();
-    const broadleaf = createBroadleafGeometry(this.quality.level === 'high' ? 1 : 0);
+    const broadleaf = createBroadleafGeometry();
     const lamp = createLampGeometries();
     this.models = [palm, broadleaf, lamp.post, lamp.head];
     const cores = navigator.hardwareConcurrency || 4;

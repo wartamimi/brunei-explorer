@@ -60,7 +60,6 @@ function transferables(c: BuiltChunk): Transferable[] {
     out.push(g.position.buffer, g.normal.buffer, g.index.buffer);
     if (g.uv) out.push(g.uv.buffer);
     if (g.color) out.push(g.color.buffer);
-    if (g.aux) out.push(g.aux.buffer);
   }
   return out;
 }

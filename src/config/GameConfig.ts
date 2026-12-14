@@ -3,7 +3,7 @@
  * rather than as magic numbers in systems.
  */
 export const GameConfig = {
-  version: '0.6.1',
+  version: '0.6.0',
 
   player: {
     walkSpeed: 2.2, // m/s
