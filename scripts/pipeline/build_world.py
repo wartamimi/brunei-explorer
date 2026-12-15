@@ -152,6 +152,107 @@ def name_of(r):
     return ((r.get('names') or {}).get('primary')) or None
 
 
+
+# ---------------------------------------------------------------------------
+# Building attributes: OSM roof / facade tags (via Overture) and satellite roof colours
+# ---------------------------------------------------------------------------
+ROOF_SHAPE = {'hipped': 'h', 'half-hipped': 'h', 'gabled': 'g', 'skillion': 's', 'pyramidal': 'p', 'flat': 'f'}
+
+
+def is_oneway(r):
+    """Overture encodes OSM oneway=yes as 'denied when heading backward' (for all vehicles)."""
+    for a in r.get('access_restrictions') or []:
+        w = a.get('when') or {}
+        if a.get('access_type') == 'denied' and w.get('heading') == 'backward' and not w.get('using') and not w.get('during') \
+                and (not w.get('mode') or any(m in ('vehicle', 'motor_vehicle', 'car') for m in w['mode'])):
+            return True
+    return False
+
+
+def building_attributes():
+    """id -> {rs, rc, rm, rh, fc} from .cache/geo/buildings_attr.parquet (optional)."""
+    path = os.path.join(SRC, 'buildings_attr.parquet')
+    if not os.path.exists(path):
+        return {}
+    out = {}
+    for r in pq.read_table(path, columns=['id', 'roof_shape', 'roof_color', 'roof_material', 'roof_height', 'facade_color']).to_pylist():
+        a = {}
+        if r['roof_shape'] in ROOF_SHAPE:
+            a['rs'] = ROOF_SHAPE[r['roof_shape']]
+        for key, col in (('rc', 'roof_color'), ('fc', 'facade_color')):
+            c = (r[col] or '').strip().lstrip('#')
+            if len(c) == 6 and all(ch in '0123456789abcdefABCDEF' for ch in c):
+                a[key] = soften_colour(c)
+        if r['roof_material'] in ('roof_tiles', 'tiles'):
+            a['rm'] = 't'
+        elif r['roof_material'] == 'metal':
+            a['rm'] = 'm'
+        if r['roof_height'] and 0.3 <= r['roof_height'] <= 15:
+            a['rh'] = int(round(r['roof_height'] * 10))
+        if a:
+            out[r['id']] = a
+    log('building attributes', len(out))
+    return out
+
+
+def soften_colour(c):
+    """OSM colours are often pure web colours (#FF0000): pull them toward real paint."""
+    v = np.array([int(c[i:i + 2], 16) for i in (0, 2, 4)], dtype=np.float64)
+    named = {(255, 0, 0): (172, 62, 46), (0, 0, 255): (58, 98, 150), (0, 128, 0): (52, 104, 78), (255, 255, 255): (226, 224, 218),
+             (119, 136, 153): (122, 130, 138)}
+    t = named.get(tuple(int(x) for x in v))
+    if t is None:
+        g = v.mean()
+        t = tuple(np.clip(g + (v - g) * 0.7, 0, 255) * 0.9)
+    return '%02x%02x%02x' % tuple(int(round(x)) for x in t)
+
+
+class RoofColourSampler:
+    """Roof colour classes from the Sentinel-2 composite (s2_composite.py), approximate: a 20 m
+    pixel mixes a roof with its surroundings, so the colour is snapped to a few roof paints."""
+    PAINTS = {'red': '9e4330', 'orange': 'b0623a', 'brown': '7e5a40', 'blue': '3d6894', 'green': '3f6a58',
+              'white': 'cfcdc6', 'grey': '8a8d91', 'dark': '55585e'}
+
+    def __init__(self, world):
+        p = os.path.join(ROOT, '.cache', 's2', 'composite.npy')
+        self.ok = os.path.exists(p)
+        if not self.ok:
+            return
+        self.img = np.load(p, mmap_mode='r')
+        g = json.load(open(os.path.join(ROOT, '.cache', 's2', 'composite.json')))
+        ox, oy = g['originUtm']
+        self.col0 = (ox - g['utmWest']) / g['px']
+        self.row0 = (g['utmNorth'] - oy) / g['px']
+        self.px = g['px']
+        self.haze = np.array([10.5, 19.0, 12.0])
+
+    def colour(self, geom):
+        if not self.ok or geom.area < 60:
+            return None
+        c = geom.centroid
+        r = int(self.row0 + c.y / self.px)
+        k = int(self.col0 + c.x / self.px)
+        if not (0 <= r < self.img.shape[0] and 0 <= k < self.img.shape[1]) or self.img[r, k, 3] == 0:
+            return None
+        v = np.maximum(self.img[r, k, :3].astype(np.float64) - self.haze, 0) / 255.0
+        mx, mn = v.max(), v.min()
+        light = (mx + mn) / 2
+        sat = (mx - mn) / (mx + 1e-6)
+        if sat < 0.22:
+            return self.PAINTS['white'] if light > 0.5 else self.PAINTS['grey'] if light > 0.22 else self.PAINTS['dark']
+        h = (np.degrees(np.arctan2(np.sqrt(3) * (v[1] - v[2]), 2 * v[0] - v[1] - v[2])) + 360) % 360
+        if h < 22 or h >= 330:
+            return self.PAINTS['red']
+        if h < 40:
+            return self.PAINTS['orange']
+        if h < 70:
+            return self.PAINTS['brown']
+        if h < 165:
+            return None    # vegetation dominates the pixel: keep the generic palette
+        if h < 260:
+            return self.PAINTS['blue']
+        return None
+
 # ---------------------------------------------------------------------------
 # Projection
 # ---------------------------------------------------------------------------
@@ -389,8 +490,11 @@ def main():
 
     # --- Buildings ------------------------------------------------------------------
     lm_building_ids = {osm for (_, _, layer, osm, _, model, _) in LANDMARKS if layer == 'buildings' and model}
-    brows = read('buildings', ['geometry', 'names', 'height', 'num_floors', 'class', 'subtype', 'sources'])
+    brows = read('buildings', ['id', 'geometry', 'names', 'height', 'num_floors', 'class', 'subtype', 'sources'])
+    battr = building_attributes()
+    roof_sat = RoofColourSampler(W)
     chunk_buildings = defaultdict(list)
+    building_pts = []
     water_prep = shapely.prepared.prep(water_union) if not water_union.is_empty else None
     land_prep = shapely.prepared.prep(bn_w)
     rng = np.random.default_rng(42)
@@ -444,12 +548,21 @@ def main():
         nm = name_of(r)
         if nm and ds == 'OpenStreetMap' and g.area > 300:
             entry.append(nm[:60])
+        at = dict(battr.get(r.get('id'), {}))
+        if 'rc' not in at and kind != 7:
+            sc = roof_sat.colour(g)
+            if sc:
+                at['rc'] = sc
+        if at:
+            entry.append(at)
         chunk_buildings[(cx, cz)].append(entry)
+        building_pts.append(c)
         nb += 1
     log('buildings kept', nb)
 
     # --- Roads --------------------------------------------------------------------------
-    rrows = read('roads', ['subtype', 'class', 'names', 'road_flags', 'geometry'])
+    rrows = read('roads', ['subtype', 'class', 'names', 'road_flags', 'access_restrictions', 'geometry'])
+    loop_lines = []
     chunk_roads = defaultdict(list)
     nr = 0
 
@@ -467,6 +580,10 @@ def main():
         if r['subtype'] != 'road' or r['class'] not in ROAD_STYLE:
             continue
         code, width = ROAD_STYLE[r['class']]
+        oneway = is_oneway(r)
+        if oneway and code <= 3:
+            # one carriageway of a dual road: about two lanes, not the full road width
+            width = max(7.0, width * 0.62)
         g = W.geom(wkb.loads(r['geometry']))
         if not keep_prep.intersects(g):
             continue
@@ -497,6 +614,8 @@ def main():
             for seg, is_br in parts:
                 if code <= 4:
                     major_lines.append((code, seg))
+                if code <= 6 and seg.length < 300:
+                    loop_lines.append((seg, width))
                 if is_br:
                     # Explicit deck heights: lerp between the terrain at both ends, plus clearance.
                     (x0, z0), (x1, z1) = seg.coords[0], seg.coords[-1]
@@ -528,7 +647,7 @@ def main():
                         flat = []
                         for x, y, z in pts:
                             flat += [q(x - ox), q(y), q(z - oz)]
-                        e = [code, 1, q(width), flat]
+                        e = [code, 1 | (2 if oneway else 0), q(width), flat]
                         if nm:
                             e.append(nm[:50])
                         chunk_roads[(cx, cz)].append(e)
@@ -546,12 +665,43 @@ def main():
                             if piece.length < 1:
                                 continue
                             ox, oz = cx * CHUNK, cz * CHUNK
-                            e = [code, 0, q(width), ring_local(piece.simplify(0.5).coords, ox, oz)]
+                            e = [code, 2 if oneway else 0, q(width), ring_local(piece.simplify(0.5).coords, ox, oz)]
                             if nm:
                                 e.append(nm[:50])
                             chunk_roads[(cx, cz)].append(e)
                             nr += 1
     log('road pieces', nr)
+
+    # Roundabouts: small, near-circular faces enclosed by road centre lines get a raised
+    # grass island (OSM junction=roundabout is not carried by Overture, so detect by shape).
+    chunk_islands = defaultdict(list)
+    if loop_lines:
+        merged = unary_union([ln for ln, _ in loop_lines])
+        btree = shapely.STRtree(building_pts)
+        width_tree = shapely.STRtree([ln for ln, _ in loop_lines])
+        widths = [w for _, w in loop_lines]
+        ni = 0
+        for poly in shapely.get_parts(shapely.polygonize(shapely.get_parts(merged))):
+            a = poly.area
+            if not 80 < a < 15000:
+                continue
+            circ = 4 * math.pi * a / (poly.length ** 2)
+            if circ < 0.82:
+                continue
+            if len(btree.query(poly, predicate='contains')):
+                continue    # a block of houses, not a roundabout
+            c = poly.centroid
+            near = width_tree.query(poly.exterior)
+            w = max((widths[i] for i in near), default=6.0)
+            r_in = math.sqrt(a / math.pi) - w / 2 - 0.3
+            if not 2.0 <= r_in <= 35.0:
+                continue
+            cx, cz = math.floor(c.x / CHUNK), math.floor(c.y / CHUNK)
+            if (cx, cz) not in chunks:
+                continue
+            chunk_islands[(cx, cz)].append([q(c.x - cx * CHUNK), q(c.y - cz * CHUNK), q(r_in)])
+            ni += 1
+        log('roundabout islands', ni)
 
     # --- Landmarks ---------------------------------------------------------------------------
     layer_rows = {}
@@ -672,6 +822,7 @@ def main():
             'b': chunk_buildings.get((cx, cz), []),
             'r': chunk_roads.get((cx, cz), []),
             'w': water,
+            **({'ri': chunk_islands[(cx, cz)]} if chunk_islands.get((cx, cz)) else {}),
         }
         s = json.dumps(data, separators=(',', ':'), ensure_ascii=False)
         with open(os.path.join(cdir, f'{cx}_{cz}.json'), 'w', encoding='utf-8') as f:

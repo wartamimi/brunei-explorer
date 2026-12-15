@@ -459,20 +459,8 @@ export function asphalt(size: number, markings: boolean): Pixels {
     let r = k;
     let g = k;
     let b = k * 1.04;
-    if (markings) {
-      const worn = 0.75 + fbm(u, v, 12, 2, 96) * 0.35;
-      const centre = Math.abs(u - 0.5) < 0.012 && v % 0.5 < 0.25;
-      const edge = Math.abs(u - 0.045) < 0.008 || Math.abs(u - 0.955) < 0.008;
-      if (centre) {
-        r = mix(r, 0.92, worn);
-        g = mix(g, 0.86, worn);
-        b = mix(b, 0.62, worn);
-      } else if (edge) {
-        r = mix(r, 0.88, worn);
-        g = mix(g, 0.88, worn);
-        b = mix(b, 0.86, worn);
-      }
-    } else if (Math.min(u, 1 - u) < 0.03) {
+    // major-road markings are drawn by the shader (patchRoad) from the real width and direction
+    if (!markings && Math.min(u, 1 - u) < 0.03) {
       // crumbly unmarked edge
       r = 0.42;
       g = 0.39;

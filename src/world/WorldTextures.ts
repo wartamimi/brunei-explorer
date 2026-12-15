@@ -30,6 +30,8 @@ export interface WorldTextureSet {
   wood: THREE.DataTexture;
   waterNormal: THREE.DataTexture;
   noise: THREE.DataTexture;
+  /** Mean linear colour of each ground layer (for satellite detail modulation). */
+  groundMean: THREE.Vector3[];
   dispose(): void;
 }
 
@@ -63,15 +65,39 @@ function texArray(layers: Pixels[], anisotropy: number): THREE.DataArrayTexture 
   return t;
 }
 
+const toLinear = (c: number): number => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+
+/** Average colour of an sRGB layer in linear space. */
+export function meanLinear(p: Pixels): THREE.Vector3 {
+  const lut = new Float32Array(256);
+  for (let i = 0; i < 256; i++) lut[i] = toLinear(i);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  const n = p.width * p.height;
+  for (let i = 0; i < n; i++) {
+    r += lut[p.data[i * 4]!]!;
+    g += lut[p.data[i * 4 + 1]!]!;
+    b += lut[p.data[i * 4 + 2]!]!;
+  }
+  return new THREE.Vector3(r / n, g / n, b / n);
+}
+
 /** `detail` 0 = low, 1 = medium, 2 = high. */
 export function createWorldTextures(detail: number, anisotropy: number): WorldTextureSet {
   const g = detail >= 2 ? 256 : detail === 1 ? 256 : 128;
   const fw = detail >= 2 ? 256 : 128;
-  const ground = texArray(Array.from({ length: GROUND_LAYERS }, (_, i) => groundLayer(i, g)), anisotropy);
+  const groundLayers = Array.from({ length: GROUND_LAYERS }, (_, i) => groundLayer(i, g));
+  const ground = texArray(groundLayers, anisotropy);
+  const groundMean = groundLayers.map(meanLinear);
   const facades = texArray(Array.from({ length: FACADE_LAYERS }, (_, i) => facadeLayer(i, fw, fw * 2)), anisotropy);
   const roofs = texArray(Array.from({ length: ROOF_LAYERS }, (_, i) => roofLayer(i, g)), anisotropy);
   const set: WorldTextureSet = {
     ground,
+    groundMean,
     facades,
     roofs,
     asphaltMajor: tex2d(asphalt(g, true), anisotropy),

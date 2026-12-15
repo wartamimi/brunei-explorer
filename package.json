@@ -1,6 +1,6 @@
 {
   "name": "brunei-explorer",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "description": "Brunei Explorer Web Edition - 3D open-world exploration of Brunei Darussalam for Android mobile browsers",
   "type": "module",

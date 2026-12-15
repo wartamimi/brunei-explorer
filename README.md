@@ -3,8 +3,8 @@
 3D open-world exploration of Brunei Darussalam that runs in the browser, built for
 **Chrome on Android (landscape)** with TypeScript, Three.js and Vite.
 
-> **Status: v0.6.1 (Phases 1-6 + visual upgrade).** Walk the whole of Brunei Darussalam, built from open
-> geographic data (OpenStreetMap via Overture Maps, Copernicus DEM): Bandar Seri Begawan,
+> **Status: v0.6.2 (Phases 1-6 + visual upgrade + real-world look).** Walk the whole of Brunei Darussalam, built from open
+> geographic data (OpenStreetMap via Overture Maps, Copernicus DEM, Sentinel-2 ground colour, ESA WorldCover tree cover): Bandar Seri Begawan,
 > Kampong Ayer boardwalks, all four districts, streamed in 1 km chunks. Discover landmarks,
 > use the map, minimap, destination guidance and fast travel, with day/night, weather, ambient
 > pedestrians and a photo mode. Landmark 3D models are **procedural approximations** and most
@@ -112,5 +112,6 @@ Map data © OpenStreetMap contributors (ODbL), via Overture Maps Foundation rele
 2026-11-18.0; building footprints also from Google Open Buildings (CC BY 4.0 / ODbL) and
 Microsoft ML Buildings (ODbL). Elevation: Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and
 © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA.
+Ground colour: contains modified Copernicus Sentinel data 2024-2025 (Sentinel-2 L2A).
 Attribution is shown in-game on the map screen. All models, textures and sounds are
 generated in code. Details: [docs/WORLD_DATA.md](docs/WORLD_DATA.md), [docs/ASSETS.md](docs/ASSETS.md).

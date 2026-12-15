@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { BuildingKind } from '../../src/world/ChunkTypes';
-import { buildChunk, facadeStyle } from '../../src/world/ChunkBuilder';
+import { BuildingKind, LandClass } from '../../src/world/ChunkTypes';
+import { buildChunk, facadeStyle, treeCoverAt, treeProbability } from '../../src/world/ChunkBuilder';
 import { sampleGrid } from '../../src/world/HeightField';
 import { decodeHeights, type RawChunk } from '../../src/world/ChunkTypes';
 
@@ -113,5 +113,21 @@ describe('ChunkBuilder winding', () => {
     expect(facadeStyle(BuildingKind.residential, 6, 0.9)).toBe(0); // plaster house
     expect(facadeStyle(BuildingKind.residential, 30, 0.9)).toBe(3); // apartment block
     expect([2, 3]).toContain(facadeStyle(BuildingKind.commercial, 40, 0.1));
+  });
+});
+
+describe('WorldCover tree cover', () => {
+  it('reads cells from the north-west corner, row-major', () => {
+    const tc = '9' + '0'.repeat(23) + 'c' + '5'.repeat(600);
+    expect(treeCoverAt(tc, 10, 10, 1000)).toEqual({ cover: 1, mangrove: false });
+    expect(treeCoverAt(tc, 990, 10, 1000)).toEqual({ cover: 2 / 9, mangrove: true });
+    expect(treeCoverAt(tc, 500, 500, 1000)!.cover).toBeCloseTo(5 / 9);
+    expect(treeCoverAt(undefined, 0, 0, 1000)).toBeNull();
+    expect(treeCoverAt('123', 0, 0, 1000)).toBeNull();
+  });
+  it('places trees by cover and keeps a few garden palms', () => {
+    expect(treeProbability({ cover: 1, mangrove: false }, LandClass.grass)).toBeGreaterThan(0.4);
+    expect(treeProbability({ cover: 0, mangrove: false }, LandClass.residential)).toBeGreaterThan(0);
+    expect(treeProbability({ cover: 0, mangrove: false }, LandClass.water)).toBe(0);
   });
 });

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { QualitySettings } from '../performance/QualityManager';
 import type { MeshGroup } from './ChunkBuilder';
+import { setLandmarkNight } from './LandmarkModels';
 import { createWorldTextures, type WorldTextureSet } from './WorldTextures';
 import { Diagnostics, type ShaderFailure } from '../core/Diagnostics';
-import { createWorldUniforms, patchFacade, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type WorldUniforms } from './WorldShaders';
+import { createWorldUniforms, patchFacade, patchRoad, patchRoof, patchTerrain, patchTree, patchWater, patchWet, type SatelliteUniforms, type WorldUniforms } from './WorldShaders';
 
 /**
  * Shared materials for every streamed chunk (one material per mesh group keeps draw calls
@@ -17,6 +18,8 @@ export class WorldMaterials {
   readonly lampHead: THREE.MeshStandardMaterial;
   readonly ocean: THREE.MeshStandardMaterial;
   readonly uniforms: WorldUniforms;
+  /** Satellite colour inputs of the terrain shader; empty (alpha 0) until setSatellite. */
+  readonly satellite: SatelliteUniforms;
   readonly textures: WorldTextureSet;
   private readonly disposables: { dispose(): void }[] = [];
   private night = 0;
@@ -41,8 +44,12 @@ export class WorldMaterials {
     };
     const decal = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 };
 
+    const none = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    none.needsUpdate = true;
+    this.disposables.push(none);
+    this.satellite = { tSat: { value: none }, uSatScale: { value: 0 }, uSatOn: { value: 0 }, uGroundMean: { value: t.groundMean } };
     const terrain = std({ vertexColors: true, roughness: 0.95 });
-    patchTerrain(terrain, u, t.ground, t.noise, detail > 0);
+    patchTerrain(terrain, u, t.ground, t.noise, detail > 0, this.satellite);
     const walls = std({ vertexColors: true, roughness: 0.88, emissive: 0x000000 });
     patchFacade(walls, u, t.facades, detail === 0);
     const roofs = std({ vertexColors: true, roughness: 0.8 });
@@ -52,7 +59,7 @@ export class WorldMaterials {
     this.ocean = std({ color: 0x1d4656, roughness: 0.07, metalness: 0.0, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 });
     patchWater(this.ocean, 'ocean', u, t.waterNormal, 0.6, detail === 0);
     const roadsMajor = std({ map: t.asphaltMajor, roughness: 0.88, ...decal });
-    patchWet(roadsMajor, 'major', u);
+    patchRoad(roadsMajor, u);
     const roadsMinor = std({ map: t.asphaltMinor, roughness: 0.9, ...decal });
     patchWet(roadsMinor, 'minor', u);
     const paths = std({ map: t.paving, roughness: 0.85, ...decal });
@@ -91,9 +98,17 @@ export class WorldMaterials {
     this.lampHead = std({ color: 0xf6efd8, emissive: 0xffd58a, emissiveIntensity: 0.1 });
   }
 
+  /** Use a streamed satellite colour texture on the terrain (null = procedural ground only). */
+  setSatellite(tex: THREE.Texture | null, uvScale = 0): void {
+    if (tex) this.satellite.tSat.value = tex;
+    this.satellite.uSatScale.value = uvScale;
+    this.satellite.uSatOn.value = tex ? 1 : 0;
+  }
+
   /** 0 = day, 1 = night. Drives lit windows and street lamps. */
   setNight(f: number): void {
     this.uniforms.uNight.value = f;
+    setLandmarkNight(f);
     if (Math.abs(f - this.night) < 0.005) return;
     this.night = f;
     this.lampHead.emissiveIntensity = 0.1 + f * 3.0;

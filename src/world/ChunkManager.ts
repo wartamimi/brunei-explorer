@@ -102,6 +102,8 @@ export interface ChunkManagerOptions {
   radii: LodRadii;
   vegetation: number;
   streetLamps: boolean;
+  /** Raised pavements along town streets (off on the Low preset). */
+  pavements?: boolean;
   shadows: boolean;
   workers: number;
   maxRetries?: number;
@@ -191,6 +193,10 @@ export class ChunkManager {
     this.lastX = NaN;
   }
 
+  setPavements(on: boolean): void {
+    this.opts.pavements = on;
+  }
+
   setVegetation(v: number): void {
     this.opts.vegetation = v;
   }
@@ -275,7 +281,7 @@ export class ChunkManager {
     if (rec.status !== 'ready') rec.status = 'loading';
     const job: Job = { rec, lod, reqId };
     this.jobs.set(reqId, job);
-    const opts: BuildOptions = { lod, vegetation: this.opts.vegetation, streetLamps: this.opts.streetLamps };
+    const opts: BuildOptions = { lod, vegetation: this.opts.vegetation, streetLamps: this.opts.streetLamps, pavements: this.opts.pavements ?? true };
     const msg: BuildRequest = { type: 'build', reqId, url: this.urlFor(rec.cx, rec.cz), cx: rec.cx, cz: rec.cz, opts };
     if (this.inline) {
       void this.buildInline(msg);

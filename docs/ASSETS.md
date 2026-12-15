@@ -3,7 +3,7 @@
 Every asset or dataset that ships must be listed here **and** in `public/assets/manifest.json`
 (machine-readable) with source, licence and date.
 
-## Current assets (v0.6.1)
+## Current assets (v0.6.2)
 
 No external image, model or sound files are used. Visuals and audio are generated in code;
 the only external inputs are the open geographic datasets listed under "Geographic data".
@@ -14,7 +14,7 @@ the only external inputs are the open geographic datasets listed under "Geograph
 | Test-sandbox textures (grass, asphalt, paving, facade, roof, wood) | `src/world/ProceduralTextures.ts` | Canvas-generated (placeholder) | Project original |
 | Palm trees | `src/world/TestEnvironment.ts` | Procedural instanced mesh (placeholder) | Project original |
 | Broadleaf trees (lumpy multi-blob crowns, wind sway in shader), street lamps | `src/world/VegetationModels.ts`, `src/world/WorldShaders.ts` | Procedural instanced mesh (placeholder) | Project original |
-| Landmark models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia) | `src/world/LandmarkModels.ts` | Procedural approximation on verified OSM footprint (placeholder for authored models) | Project original |
+| Landmark models (Omar Ali Saifuddien, Jame' Asr, Istana Nurul Iman, Royal Regalia) | `src/world/LandmarkModels.ts` | Procedural approximation on verified OSM footprint (arcades, minarets, domes and finials hand-built from general public knowledge; not surveyed, no photo or Google data used; placeholder for authored models) | Project original |
 | Pedestrians | `src/npc/NPCManager.ts` | Instanced primitives (placeholder) | Project original |
 | World textures: 5 ground layers (grass, forest floor, sand, urban ground, rock), 7 facade styles (plaster, shophouse, glass curtain wall, apartment, timber stilt house, metal cladding, civic arches), 4 roof types (corrugated metal, clay tile, concrete, rusty zinc), asphalt, paving, concrete, boardwalk, water ripples, cloud noise | `src/world/TextureSynth.ts` (pixels), `src/world/WorldTextures.ts` (GPU) | Synthesised in code at start-up (tileable fBm noise) | Project original |
 | World shading: terrain splatting, facade styles + lit windows, roofs, water, wet surfaces, tree wind | `src/world/WorldShaders.ts` | three.js material shader patches | Project original |
@@ -51,6 +51,8 @@ Attribution is shown in-game at the bottom of the map screen (from `world.json`)
 | Overture Maps `2026-11-18.0` (OSM-derived layers) | s3://overturemaps-us-west-2/release/2026-11-18.0 | ODbL 1.0 (© OpenStreetMap contributors) | 2026-12-13 | Brunei bbox 114.0-115.4 E, 4.0-5.1 N |
 | Overture buildings: Google Open Buildings, Microsoft ML Buildings | same release | CC BY 4.0 / ODbL; ODbL | 2026-12-13 | same |
 | Copernicus DEM GLO-30 | https://copernicus-dem-30m.s3.amazonaws.com | Copernicus DEM licence (free, attribution: © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the EU and ESA) | 2026-12-13 | N04-N05, E114-E115 |
+| Sentinel-2 L2A (collection sentinel-2-c1-l2a) | https://e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com | Copernicus Sentinel data, free and open (attribution: contains modified Copernicus Sentinel data 2024-2025) | 2026-12-14 | MGRS 50N KK/KL/LK/LL, 49N HE/HF; cloud-free median, 20 m |
+| ESA WorldCover 10 m v200 (2021) | https://esa-worldcover.s3.eu-central-1.amazonaws.com | CC BY 4.0 (© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium) | 2026-12-14 | tile N03E114 |
 
 ### Replacing a procedural landmark model
 1. Author an original model (or licence one) at real scale, origin at footprint centre, long axis on +X.

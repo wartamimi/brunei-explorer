@@ -5,6 +5,7 @@ import type { BuiltChunk } from './ChunkBuilder';
 import { ChunkManager, type ChunkRecord, type ChunkSink, type LodRadii } from './ChunkManager';
 import type { LandmarkData, OverviewData, WorldMeta } from './ChunkTypes';
 import { HeightField } from './HeightField';
+import { SatelliteLayer } from './SatelliteLayer';
 import { buildLandmarkModel } from './LandmarkModels';
 import type { Interactable } from './TestEnvironment';
 import { createBroadleafGeometry, createLampGeometries, createPalmGeometry } from './VegetationModels';
@@ -60,6 +61,7 @@ export class WorldManager implements ChunkSink {
   heights!: HeightField;
   chunks!: ChunkManager;
   materials!: WorldMaterials;
+  satellite: SatelliteLayer | null = null;
   private readonly water = new SpatialGrid<WaterPoly>(50);
   private ocean: THREE.Mesh | null = null;
   private readonly landmarkObjects: { obj: THREE.Object3D; x: number; z: number }[] = [];
@@ -94,6 +96,14 @@ export class WorldManager implements ChunkSink {
     this.collision.terrain = this.heights.heightAt;
     this.collision.waterLevel = this.waterLevelAt;
     this.materials = new WorldMaterials(this.quality);
+    const sat = this.meta.satellite;
+    // ?sat=0 turns the satellite colour off (comparison / troubleshooting).
+    if (sat && new URLSearchParams(location.search).get('sat') !== '0') {
+      const flagged = new Set<string>();
+      for (const [cx, cz, f] of this.meta.chunks) if (f & sat.flag) flagged.add(`${cx}_${cz}`);
+      this.satellite = new SatelliteLayer(`${this.baseUrl}${sat.path}`, sat.tile, this.meta.chunkSize, (cx, cz) => flagged.has(`${cx}_${cz}`), this.quality.anisotropy);
+      this.materials.setSatellite(this.satellite.texture, this.satellite.uvScale);
+    }
     const palm = createPalmGeometry();
     const broadleaf = createBroadleafGeometry(this.quality.level === 'high' ? 1 : 0);
     const lamp = createLampGeometries();
@@ -107,6 +117,7 @@ export class WorldManager implements ChunkSink {
         radii: lodRadiiFor(this.quality),
         vegetation: this.quality.vegetationDensity,
         streetLamps: true,
+        pavements: this.quality.level !== 'low',
         shadows: this.quality.shadows,
         workers: cores >= 6 ? 2 : 1,
       },
@@ -160,8 +171,14 @@ export class WorldManager implements ChunkSink {
   }
 
   // --------------------------------------------------------------------- ChunkSink
+  /** The satellite layer uploads with the renderer (copyTextureToTexture). */
+  setRenderer(r: THREE.WebGLRenderer): void {
+    this.satellite?.setRenderer(r);
+  }
+
   attach(rec: ChunkRecord, c: BuiltChunk): void {
     this.heights.set(c.cx, c.cz, c.heights, c.hn);
+    this.satellite?.want(c.cx, c.cz);
     if (c.lod !== 0) return;
     const owner = rec.id;
     for (let i = 0; i < c.prismOffsets.length; i++) {
@@ -195,7 +212,10 @@ export class WorldManager implements ChunkSink {
     for (const k of this.walkPaths.keys()) if (k.startsWith(`${owner}#`)) this.walkPaths.delete(k);
     this.pathsVersion++;
     // Heights stay valid for the chunk's data regardless of LOD; drop them only on unload.
-    if (rec.want === -1) this.heights.delete(rec.cx, rec.cz);
+    if (rec.want === -1) {
+      this.heights.delete(rec.cx, rec.cz);
+      this.satellite?.drop(rec.cx, rec.cz);
+    }
   }
 
   // --------------------------------------------------------------------- queries
@@ -241,11 +261,13 @@ export class WorldManager implements ChunkSink {
     this.quality = q;
     this.chunks.setRadii(lodRadiiFor(q));
     this.chunks.setVegetation(q.vegetationDensity);
+    this.chunks.setPavements(q.level !== 'low');
   }
 
   update(dt: number, x: number, z: number): void {
     this.time += dt;
     this.chunks.update(dt, x, z, performance.now());
+    this.satellite?.update();
     this.materials.update(this.time);
     if (this.ocean) this.ocean.position.set(Math.round(x / 100) * 100, 0, Math.round(z / 100) * 100);
     const far = this.quality.lod2Radius + 400;
@@ -254,6 +276,7 @@ export class WorldManager implements ChunkSink {
 
   dispose(): void {
     this.chunks?.dispose();
+    this.satellite?.dispose();
     this.materials?.dispose();
     for (const m of this.models) m.dispose();
     this.ocean?.geometry.dispose();
